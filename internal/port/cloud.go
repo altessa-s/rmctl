@@ -100,7 +100,7 @@ type Registry interface {
 	Plan(ctx context.Context) (Plan, error)
 }
 
-// EventKind distinguishes a socket announcement from a library event.
+// EventKind distinguishes connection changes, library and service events, and unreadable frames.
 type EventKind int
 
 // The kinds of a notification event.
@@ -110,6 +110,8 @@ const (
 	EventLibrary
 	// EventUnreadable is a frame that did not parse; Frame holds it whole.
 	EventUnreadable
+	// EventService is displayed by watch but does not signal a library change.
+	EventService
 )
 
 // Event is one notification.

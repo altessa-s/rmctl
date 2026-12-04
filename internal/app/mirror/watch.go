@@ -188,7 +188,7 @@ func (e *Engine) listen(ctx context.Context, trigger func()) {
 			connected = true
 		case port.EventLibrary:
 			trigger()
-		case port.EventDropped, port.EventUnreadable:
+		case port.EventDropped, port.EventUnreadable, port.EventService:
 		}
 	})
 }

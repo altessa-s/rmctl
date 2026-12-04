@@ -269,6 +269,7 @@ func TestListen(t *testing.T) {
 	t.Parallel()
 	double, c := registered(t)
 	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	events := make(chan port.Event, 16)
 	done := make(chan error, 1)
 	go func() { done <- c.Listen(ctx, func(e port.Event) { events <- e }) }()
@@ -293,6 +294,27 @@ func TestListen(t *testing.T) {
 	if !ev.SyncComplete || ev.DocumentID != "doc-9" || ev.VisibleName != "Notes" || ev.Name != "SyncComplete" ||
 		!strings.Contains(string(ev.Frame), `"attributes"`) {
 		t.Fatalf("%+v", ev)
+	}
+	for name, kind := range map[string]port.EventKind{
+		"ScreenshareRoomCreated": port.EventService,
+		"ScreenshareMessage":     port.EventService,
+		"PasscodeResetApproved":  port.EventService,
+		"IntegrationsUpdated":    port.EventService,
+		"SearchIndexUpdated":     port.EventService,
+		"DocAdded":               port.EventLibrary,
+		"DocDeleted":             port.EventLibrary,
+		"FutureEvent":            port.EventLibrary,
+	} {
+		frame := `{"message":{"attributes":{"event":"` + name + `"}}}`
+		double.Broadcast(frame)
+		select {
+		case got := <-events:
+			if got.Kind != kind || got.Name != name || string(got.Frame) != frame {
+				t.Errorf("%s: got %+v, want kind %d and original frame", name, got, kind)
+			}
+		case <-time.After(clouddouble.Slack):
+			t.Fatalf("no event for %s", name)
+		}
 	}
 	// A frame that does not parse is its own kind, carried whole: not an
 	// empty library event.

@@ -111,3 +111,21 @@ func TestWatchCompletesItsFolders(t *testing.T) {
 		}
 	}
 }
+
+func TestWatchScreenshare(t *testing.T) {
+	t.Parallel()
+	const frame = `{"message":{"attributes":{"event":"ScreenshareRoomCreated"},"data":"eyJyb29tSWQiOiIxIn0="}}`
+	f := &clitest.Fake{Events: []port.Event{{Kind: port.EventService, Name: "ScreenshareRoomCreated", Frame: []byte(frame)}}, WatchErr: errors.New("socket gone")}
+	for _, tc := range []struct {
+		args []string
+		row  string
+	}{
+		{[]string{"watch"}, "\tScreenshareRoomCreated\t-\t-\tfalse\t-\n"},
+		{[]string{"watch", "--raw"}, "\tScreenshareRoomCreated\t" + frame + "\n"},
+	} {
+		r := clitest.Exec(t, f.Services(), clitest.Options{}, build, tc.args...)
+		if !strings.Contains(r.Out, tc.row) {
+			t.Errorf("%v: got %q, want row containing %q", tc.args, r.Out, tc.row)
+		}
+	}
+}
