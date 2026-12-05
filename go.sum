@@ -14,8 +14,8 @@ github.com/altessa-s/rmdoc-go v1.2.0 h1:/+ZggcFPePnbJgNDGtAT5tXeIhgM4NnigqqRYB63
 github.com/altessa-s/rmdoc-go v1.2.0/go.mod h1:g/8YBALvTkPelp6lgnv5+rZvCd4FCFjTHPpfvZl3C1s=
 github.com/altessa-s/rmlines-go v1.2.1 h1:szTjYrxH83f6jwodjlSgByRTYCCPVOy14nlLHrX7A7Y=
 github.com/altessa-s/rmlines-go v1.2.1/go.mod h1:P3mBD/5/LosB/uendofvLl1NhmCzN0Wfh+i/iXJuMFQ=
-github.com/altessa-s/rmrender-go v1.6.2 h1:jKPhWAtwVuWP7a5BjTQl4hw0Q/anPTJ8jpJH0ktIX6g=
-github.com/altessa-s/rmrender-go v1.6.2/go.mod h1:UFMwIabChq9Q5CRnLQsDjSw+e3vG3TVvvAtSGTqRBk4=
+github.com/altessa-s/rmrender-go v1.6.3 h1:5WmJ7grnvs8JdAykTXq/dZ4HYBdi+22LtV9qaMy4c30=
+github.com/altessa-s/rmrender-go v1.6.3/go.mod h1:UFMwIabChq9Q5CRnLQsDjSw+e3vG3TVvvAtSGTqRBk4=
 github.com/clipperhouse/uax29/v2 v2.7.0 h1:+gs4oBZ2gPfVrKPthwbMzWZDaAFPGYK72F0NJv2v7Vk=
 github.com/clipperhouse/uax29/v2 v2.7.0/go.mod h1:EFJ2TJMRUaplDxHKj1qAEhCtQPW2tJSwu5BF98AuoVM=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
