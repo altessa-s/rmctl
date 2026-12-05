@@ -128,6 +128,10 @@ func TestRecord(t *testing.T) {
 	if string(data) != `{"v":1,"documents":{"B.md":{"id":"d2","modified":"2026-01-02T03:04:05Z","options":"opts","empty":true},"Sub/A.md":{"id":"d1","modified":"2026-01-02T03:04:05Z","options":"opts"}}}` {
 		t.Fatalf("%s", data)
 	}
+	oversized := porttest.SizedFiles{LocalFiles: files, Size: 1 << 30}
+	if got := outdir.Read(oversized, "out", ".rec.json"); len(got) != 0 {
+		t.Fatalf("oversized record accepted: %v", got)
+	}
 	got := outdir.Read(files, "out", ".rec.json")
 	if !maps.EqualFunc(got, docs, func(a, b outdir.Entry) bool {
 		return a.ID == b.ID && a.Modified.Equal(b.Modified) && a.Options == b.Options && a.Empty == b.Empty
@@ -173,5 +177,25 @@ func TestKeyAndSameTime(t *testing.T) {
 	}
 	if !outdir.SameTime(porttest.Epoch.Add(400*time.Millisecond), porttest.Epoch) || outdir.SameTime(porttest.Epoch.Add(time.Second), porttest.Epoch) {
 		t.Fatal("same time")
+	}
+}
+
+func TestPlanKeepsEveryCollidingDocument(t *testing.T) {
+	t.Parallel()
+	items := []domain.Item{
+		{ID: "aaaaaaaa-1", Name: "Café"}, {ID: "aaaaaaaa-2", Name: "CAFÉ"},
+		{ID: "aaaaaaaa-3", Name: "Café"}, {ID: "aaaaaaaa-4", Name: "Cafe\u0301"},
+	}
+	plan := outdir.Plan(domain.NewTree(1, items), domain.RootID, "out", false, "md")
+	seen := map[string]bool{}
+	for _, p := range plan {
+		key := strings.ToLower(strings.ReplaceAll(p.Path, "e\u0301", "é"))
+		if seen[key] {
+			t.Errorf("repeated output %q", p.Path)
+		}
+		seen[key] = true
+	}
+	if len(seen) != len(items) {
+		t.Errorf("%d unique paths for %d documents", len(seen), len(items))
 	}
 }

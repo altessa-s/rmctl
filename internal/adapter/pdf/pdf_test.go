@@ -84,6 +84,14 @@ func TestRefusesWhatTheTabletCannotOpen(t *testing.T) {
 	}
 }
 
+func TestPagesPreservesOpenError(t *testing.T) {
+	t.Parallel()
+	_, err := pdf.New().Pages(filepath.Join(t.TempDir(), "missing.pdf"))
+	if !errors.Is(err, os.ErrNotExist) || !errors.Is(err, domain.ErrUnsupportedFile) {
+		t.Fatalf("missing PDF: %v", err)
+	}
+}
+
 func BenchmarkPages(b *testing.B) {
 	in := pdf.New()
 	path := makePDF(b, 100)

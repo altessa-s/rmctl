@@ -99,7 +99,12 @@ func TestPassRefusesAMissingOrBusyDirectory(t *testing.T) {
 // what was in step.
 func TestPassRefusesAnUnreadableJournal(t *testing.T) {
 	t.Parallel()
-	for name, body := range map[string]string{"garbage": "{not json", "version": `{"v": 9, "items": {}}`} {
+	for name, body := range map[string]string{
+		"garbage": "{not json", "version": `{"v": 9, "items": {}}`,
+		"nonlocal input":          `{"v":1,"items":{"d":{"path":"../book.pdf"}}}`,
+		"output outside drawings": `{"v":1,"items":{"d":{"output":"notes.pdf"}}}`,
+		"unclean output":          `{"v":1,"items":{"d":{"output":"_annotated/../notes.pdf"}}}`,
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := setup(t, true)

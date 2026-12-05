@@ -245,3 +245,20 @@ func TestNewListedItem(t *testing.T) {
 		t.Fatal("the trash flag is lost")
 	}
 }
+
+func TestDeepPathResolvesToItsItem(t *testing.T) {
+	t.Parallel()
+	var items []domain.Item
+	var parent domain.ItemID
+	for i := range 80 {
+		name := fmt.Sprintf("folder%d", i)
+		id := domain.ItemID(name)
+		items = append(items, domain.Item{ID: id, Name: name, Parent: parent, Kind: domain.KindFolder})
+		parent = id
+	}
+	tree := domain.NewTree(1, items)
+	got, found, err := tree.Resolve(tree.Path(parent), false)
+	if err != nil || !found || got.ID != parent {
+		t.Fatalf("resolve full path of %s: got %s, %v", parent, got.ID, err)
+	}
+}

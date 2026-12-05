@@ -26,12 +26,17 @@ func TestParseSize(t *testing.T) {
 		"1048576":  1 << 20,
 		"1048576B": 1 << 20,
 		" 64KiB ":  64 << 10,
+
+		"9007199254740993":    9007199254740993,
+		"9223372036854775807": 9223372036854775807,
+		"9007199254740.993KB": 9007199254740993,
+		".125KiB":             128,
 	} {
 		if got, ok := config.ParseSize(in); !ok || got != want {
 			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, ok, want)
 		}
 	}
-	for _, in := range []string{"", "GiB", "4XB", "-1GiB", "1.2.3MiB", "4 G iB", "99999999999TiB", "lots"} {
+	for _, in := range []string{"", "GiB", "4XB", "-1GiB", "1.2.3MiB", "4 G iB", "99999999999TiB", "lots", "9223372036854775808"} {
 		if got, ok := config.ParseSize(in); ok {
 			t.Errorf("ParseSize(%q) = %d, accepted", in, got)
 		}
@@ -116,6 +121,8 @@ func TestCacheBudgetRefused(t *testing.T) {
 		file string
 		env  map[string]string
 	}{
+		"positive underflow":        {env: map[string]string{config.EnvCacheBudget: "0." + strings.Repeat("0", 400) + "1"}},
+		"just below the minimum":    {env: map[string]string{config.EnvCacheBudget: "1048575.999999999999"}},
 		"a size that is not one":    {file: "[cache]\nbudget = \"big\"\n"},
 		"less than a mebibyte":      {file: "[profiles.work.cache]\nbudget = \"512KiB\"\n"},
 		"a byte":                    {file: "[cache]\nbudget = \"1\"\n"},

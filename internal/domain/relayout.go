@@ -55,7 +55,7 @@ func ContentPages(content []byte) ([]PageSlot, error) {
 		return nil, MalformedFile("content", err.Error())
 	}
 	if c.CPages != nil {
-		live := slices.DeleteFunc(slices.Clone(c.CPages.Pages), func(p cPageSlot) bool { return p.ID == "" || p.deleted() })
+		live := slices.DeleteFunc(c.CPages.Pages, func(p cPageSlot) bool { return p.ID == "" || p.deleted() })
 		slices.SortStableFunc(live, func(a, b cPageSlot) int { return strings.Compare(a.Idx.Value, b.Idx.Value) })
 		out := make([]PageSlot, len(live))
 		for i, p := range live {
@@ -377,45 +377,57 @@ func RelaidPagedata(old []byte, before []PageSlot, r Relayout) []byte {
 	return []byte(b.String())
 }
 
-// pageFileNames are the names of the files of page in document doc: its
-// .rm, its old-style highlights (both annotations), its per-page metadata
-// and its old text conversion.
-func pageFileNames(doc ItemID, page string) (annotations, other []string) {
-	d := string(doc)
-	return []string{d + "/" + page + ".rm", d + ".highlights/" + page + ".json"},
-		[]string{d + "/" + page + "-metadata.json", d + ".textconversion/" + page + ".json"}
+// A page record embeds its page ID between a document-relative prefix and a suffix.
+type pageRecord struct {
+	prefix, suffix string
+	annotation     bool
 }
 
-// allPageFileNames are every name pageFileNames gives, annotations first.
-func allPageFileNames(doc ItemID, page string) []string {
-	notes, other := pageFileNames(doc, page)
-	return slices.Concat(notes, other)
+func (f File) pageRecord(doc ItemID) (pageRecord, string, bool) {
+	rel, ok := strings.CutPrefix(f.Name, string(doc))
+	if ok {
+		for _, rec := range [...]pageRecord{
+			{"/", ".rm", true}, {".highlights/", ".json", true},
+			{"/", "-metadata.json", false}, {".textconversion/", ".json", false},
+		} {
+			if rest, found := strings.CutPrefix(rel, rec.prefix); found {
+				if id, match := strings.CutSuffix(rest, rec.suffix); match {
+					return rec, id, true
+				}
+			}
+		}
+	}
+	return pageRecord{}, "", false
+}
+
+// PageID returns the page that owns f, whether f carries annotations, and
+// whether it is one of the page records of doc.
+func (f File) PageID(doc ItemID) (id string, annotation, ok bool) {
+	rec, id, ok := f.pageRecord(doc)
+	return id, rec.annotation, ok
 }
 
 // PageFiles are the files of document doc that belong to page: its .rm,
 // its old-style highlights, its per-page metadata and its old text
 // conversion. Annotations are the .rm and the highlights.
 func PageFiles(doc ItemID, page string, files []File) (all, annotations []File) {
-	notes, other := pageFileNames(doc, page)
 	for _, f := range files {
-		switch {
-		case slices.Contains(notes, f.Name):
+		if id, annotation, ok := f.PageID(doc); ok && id == page {
 			all = append(all, f)
-			annotations = append(annotations, f)
-		case slices.Contains(other, f.Name):
-			all = append(all, f)
+			if annotation {
+				annotations = append(annotations, f)
+			}
 		}
 	}
 	return all, annotations
 }
 
-// RenamedPageFile is f filed under the new identifier of its page, when f
-// is one of the files of a page renamed maps; the blob, its hash and its
-// size stay as they are.
+// RenamedPageFile files a page record under its new page ID, retaining the blob.
 func RenamedPageFile(doc ItemID, f File, renamed map[string]string) (File, bool) {
-	for old, page := range renamed {
-		if i := slices.Index(allPageFileNames(doc, old), f.Name); i >= 0 {
-			f.Name = allPageFileNames(doc, page)[i]
+	rec, page, ok := f.pageRecord(doc)
+	if ok {
+		if id, found := renamed[page]; found {
+			f.Name = string(doc) + rec.prefix + id + rec.suffix
 			return f, true
 		}
 	}

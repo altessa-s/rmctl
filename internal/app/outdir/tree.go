@@ -83,7 +83,7 @@ func Plan(tree *domain.Tree, top domain.ItemID, dir string, all bool, ext string
 	seen := map[domain.ItemID]bool{top: true}
 	var walk func(folder domain.ItemID, local string)
 	walk = func(folder domain.ItemID, local string) {
-		children := slices.Clone(tree.Children(folder, trash))
+		children := tree.Children(folder, trash)
 		slices.SortFunc(children, func(a, b domain.Item) int {
 			return cmp.Or(a.Created.Compare(b.Created), strings.Compare(string(a.ID), string(b.ID)))
 		})
@@ -97,10 +97,8 @@ func Plan(tree *domain.Tree, top domain.ItemID, dir string, all bool, ext string
 			if it.Kind.IsFolder() {
 				name, suffix = domain.SafeName(it.Name), ""
 			}
-			if taken[strings.ToLower(name)] {
-				name = fetch.Disambiguated(name, it.ID, suffix)
-			}
-			taken[strings.ToLower(name)] = true
+			name = fetch.AvailableName(name, it.ID, suffix, func(key string) bool { return taken[key] })
+			taken[fetch.NameKey(name)] = true
 			path := filepath.Join(local, name)
 			if it.Kind.IsFolder() {
 				walk(it.ID, path)

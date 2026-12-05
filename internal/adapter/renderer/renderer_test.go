@@ -37,9 +37,51 @@ func notes(t *testing.T) []byte {
 	return data
 }
 
+func testRenderer(t *testing.T) *Renderer {
+	t.Helper()
+	r := New()
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return r
+}
+
+func TestCloseBeforeFirstRender(t *testing.T) {
+	t.Parallel()
+	r := testRenderer(t)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if f, err := r.fonts(); f != nil || !errors.Is(err, os.ErrClosed) {
+		t.Fatalf("fonts after closing unused renderer: %v, %v", f, err)
+	}
+}
+
+func TestCloseReleasesLoadedFonts(t *testing.T) {
+	t.Parallel()
+	r := testRenderer(t)
+	fontSet, err := r.fonts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := rmrender.OpenDocument(notes(t), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = doc.Close() }()
+	if err = r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = doc.PageSVG(t.Context(), 0, &rmrender.Options{Fonts: fontSet}); !errors.Is(err, rmrender.ErrInvalidArgument) {
+		t.Fatalf("drawing with the released font set: %v", err)
+	}
+}
+
 func TestRenderPDF(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	if err := r.Available(); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +98,7 @@ func TestRenderPDF(t *testing.T) {
 // Either grain draws the whole document; how differently is the backend's.
 func TestRenderPDFGrain(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	for _, g := range []port.PDFGrain{port.PDFGrainMask, port.PDFGrainGroup} {
 		out, report, err := draw(t.Context(), r, notes(t), "", port.RenderOptions{Grain: g, Paper: port.PaperA4})
 		if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) || report.Pages != 3 {
@@ -67,7 +109,7 @@ func TestRenderPDFGrain(t *testing.T) {
 
 func TestRenderPNG(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	for _, c := range []struct {
 		scale float64
 		width int
@@ -85,7 +127,7 @@ func TestRenderPNG(t *testing.T) {
 
 func TestRenderJPEG(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	for _, c := range []struct {
 		scale   float64
 		quality int
@@ -105,7 +147,7 @@ func TestRenderJPEG(t *testing.T) {
 
 func TestRenderSVG(t *testing.T) {
 	t.Parallel()
-	out, report, err := draw(t.Context(), New(), notes(t), "", port.RenderOptions{Page: 3, Format: port.FormatSVG, Paper: port.PaperA4})
+	out, report, err := draw(t.Context(), testRenderer(t), notes(t), "", port.RenderOptions{Page: 3, Format: port.FormatSVG, Paper: port.PaperA4})
 	if err != nil || report.Pages != 1 {
 		t.Fatalf("%+v %v", report, err)
 	}
@@ -133,7 +175,7 @@ func TestRenderSVG(t *testing.T) {
 // leaves out of each format.
 func TestRenderNoTemplates(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	for _, opts := range []port.RenderOptions{
 		{Paper: port.PaperA4},
 		{Page: 1, Format: port.FormatPNG, Scale: 0.5, Paper: port.PaperA4},
@@ -172,7 +214,7 @@ func TestRenderNoTemplates(t *testing.T) {
 
 func TestRenderFails(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	if _, _, err := draw(t.Context(), r, notes(t), "", port.RenderOptions{Page: 4, Scale: 1}); !errors.Is(err, domain.ErrNoSuchPage) {
 		t.Fatalf("page 4 of 3: %v", err)
 	}
@@ -223,7 +265,7 @@ func TestRenderPDFWrites(t *testing.T) {
 	if MaxPDFBytes <= rmrender.DefaultLimits().MaximumPDFBytes {
 		t.Fatalf("MaxPDFBytes %d", MaxPDFBytes)
 	}
-	r := New()
+	r := testRenderer(t)
 	var w writes
 	report, err := r.Render(t.Context(), notes(t), "", port.RenderOptions{Paper: port.PaperA4}, &w)
 	if err != nil || report.Pages != 3 || w.count == 0 || !bytes.HasPrefix(w.Bytes(), []byte("%PDF-")) ||
@@ -295,7 +337,7 @@ func damaged(t *testing.T, page []byte) []byte {
 // the whole document and drawn alone; strict fails naming it, from 1.
 func TestRenderUnreadable(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	archive := damaged(t, []byte("not a page"))
 	for _, u := range []port.Unreadable{"", port.UnreadablePlaceholder, port.UnreadableBlank} {
 		out, report, err := draw(t.Context(), r, archive, "", port.RenderOptions{Unreadable: u})
@@ -372,7 +414,7 @@ func TestPageProgressUsesDocumentCounts(t *testing.T) {
 	} {
 		var steps [][2]int64
 		opts.Progress = func(n, total int64) { steps = append(steps, [2]int64{n, total}) }
-		_, report, err := draw(t.Context(), New(), notes(t), "", opts)
+		_, report, err := draw(t.Context(), testRenderer(t), notes(t), "", opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -398,7 +440,7 @@ func TestPageProgressCancellation(t *testing.T) {
 				cancel(cause)
 			}
 		}}
-		_, _, err := draw(ctx, New(), notes(t), "", opts)
+		_, _, err := draw(ctx, testRenderer(t), notes(t), "", opts)
 		cancel(nil)
 		// Reports lag drawing, so pages that settled before the cancellation
 		// can still be reported after it, and a cancellation arriving after
@@ -421,7 +463,7 @@ func TestPageProgressCancellation(t *testing.T) {
 
 func TestPageProgressCompletesWhenOutputOmitsPages(t *testing.T) {
 	t.Parallel()
-	r := New()
+	r := testRenderer(t)
 	f, err := r.fonts()
 	if err != nil {
 		t.Fatal(err)

@@ -95,3 +95,24 @@ func BenchmarkMetadata(b *testing.B) {
 		}
 	})
 }
+
+// BenchmarkRenamePageFiles measures one pass over the ink files of a PDF replacement.
+func BenchmarkRenamePageFiles(b *testing.B) {
+	const pages = 200
+	renamed := make(map[string]string, pages)
+	files := make([]domain.File, pages)
+	for i := range pages {
+		page := fmt.Sprintf("p-%04d", i)
+		renamed[page] = "new-" + page
+		files[i].Name = domain.PageFileName("doc", page)
+	}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, f := range files {
+			if _, ok := domain.RenamedPageFile("doc", f, renamed); !ok {
+				b.Fatal(f.Name)
+			}
+		}
+	}
+}

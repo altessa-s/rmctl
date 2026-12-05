@@ -144,15 +144,12 @@ func (t *Tree) IsWithin(id, target ItemID) bool {
 	return false
 }
 
-// maxDepth bounds a path walk on a library with a parent loop.
-const maxDepth = 64
-
 // Path is the item's display path, "/A/B/name". A missing parent or a loop
 // ends the walk at the top.
 func (t *Tree) Path(id ItemID) string {
 	var parts []string
 	seen := map[ItemID]bool{}
-	for depth := 0; id != RootID && !seen[id] && depth < maxDepth; depth++ {
+	for id != RootID && !seen[id] {
 		seen[id] = true
 		it, ok := t.Get(id)
 		if !ok {

@@ -271,3 +271,26 @@ func TestNewPanics(t *testing.T) {
 		}()
 	}
 }
+
+func TestPlanReservesOriginalAndGeneratedNames(t *testing.T) {
+	t.Parallel()
+	items := []domain.Item{
+		{ID: "aaaaaaaa-1", Name: "Book"}, {ID: "aaaaaaaa-2", Name: "Book"},
+		{ID: "other", Name: "Book (aaaaaaaa)"}, {ID: "third", Name: "Book (aaaaaaaa-2)"},
+	}
+	for i := range items {
+		items[i].Files = []domain.File{{Name: string(items[i].ID) + ".pdf"}}
+	}
+	plan := fetch.Plan(domain.NewTree(1, items), domain.RootID, "out")
+	seen := map[string]bool{}
+	for _, file := range plan.Files {
+		key := strings.ToLower(file.Path)
+		if seen[key] {
+			t.Errorf("repeated output %q", file.Path)
+		}
+		seen[key] = true
+	}
+	if len(seen) != len(items) {
+		t.Errorf("%d unique paths for %d documents", len(seen), len(items))
+	}
+}

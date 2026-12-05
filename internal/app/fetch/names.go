@@ -6,10 +6,13 @@ package fetch
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 
 	"github.com/altessa-s/rmctl/internal/domain"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // SafeName turns a visible name into one path component: see
@@ -42,9 +45,29 @@ func Disambiguated(name string, id domain.ItemID, ext string) string {
 			tag.WriteRune(r)
 		}
 	}
+	return taggedName(name, tag.String(), ext)
+}
+
+func taggedName(name, tag, ext string) string {
 	if ext != "" && strings.HasSuffix(strings.ToLower(name), "."+ext) {
-		stem := name[:len(name)-len(ext)-1]
-		return fmt.Sprintf("%s (%s).%s", stem, tag.String(), ext)
+		return fmt.Sprintf("%s (%s).%s", name[:len(name)-len(ext)-1], tag, ext)
 	}
-	return fmt.Sprintf("%s (%s)", name, tag.String())
+	return fmt.Sprintf("%s (%s)", name, tag)
+}
+
+// NameKey compares local paths without case or differences in Unicode normalization.
+func NameKey(name string) string { return strings.ToLower(norm.NFC.String(name)) }
+
+// AvailableName keeps name if free, otherwise tries its ID suffix. Even that
+// suffix can already belong to a sibling, including one with a literal suffix.
+func AvailableName(name string, id domain.ItemID, ext string, taken func(string) bool) string {
+	if !taken(NameKey(name)) {
+		return name
+	}
+	base := Disambiguated(name, id, ext)
+	candidate := base
+	for n := 2; taken(NameKey(candidate)); n++ {
+		candidate = taggedName(base, strconv.Itoa(n), ext)
+	}
+	return candidate
 }

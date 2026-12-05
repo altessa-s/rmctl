@@ -367,7 +367,7 @@ func (r *run) drawAll(ctx context.Context) {
 	ids := slices.Sorted(maps.Keys(r.j.Items))
 	for _, id := range ids {
 		if out := r.j.Items[id].Output; out != "" {
-			r.outputs[strings.ToLower(out)] = id
+			r.outputs[fetch.NameKey(out)] = id
 		}
 	}
 	if r.opts.DryRun {
@@ -469,12 +469,12 @@ func (r *run) output(id domain.ItemID, rel string, claim bool) string {
 		ext = "rmdoc"
 	}
 	out := domain.MirrorAnnotatedPath(rel, ext)
-	if owner, taken := r.outputs[strings.ToLower(out)]; taken && owner != id {
-		dir, base := path.Split(out)
-		out = path.Join(dir, fetch.Disambiguated(base, id, ext))
-	}
+	out = fetch.AvailableName(out, id, ext, func(key string) bool {
+		owner, taken := r.outputs[key]
+		return taken && owner != id
+	})
 	if claim {
-		r.outputs[strings.ToLower(out)] = id
+		r.outputs[fetch.NameKey(out)] = id
 	}
 	return out
 }

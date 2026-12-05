@@ -58,8 +58,10 @@ func (c *Cache) Fill(hash string, write func(w io.Writer) error) error {
 	defer func() { _ = os.Remove(name) }()
 	sum := sha256.New()
 	counter := &counting{w: io.MultiWriter(tmp, sum)}
-	werr := write(counter)
-	if err = errors.Join(werr, tmp.Chmod(fileMode), tmp.Close()); err != nil {
+	err = writeStaged(tmp, func() error {
+		return errors.Join(write(counter), tmp.Chmod(fileMode))
+	})
+	if err != nil {
 		return err
 	}
 	switch {
@@ -78,6 +80,13 @@ func (c *Cache) Fill(hash string, write func(w io.Writer) error) error {
 	_ = os.Chtimes(path, now, now)
 	c.account(counter.n, "")
 	return nil
+}
+
+// writeStaged runs produce and then closes f, also when produce panics, so the
+// file is closed before the caller renames it. Both errors are returned.
+func writeStaged(f *os.File, produce func() error) (err error) {
+	defer func() { err = errors.Join(err, f.Close()) }()
+	return produce()
 }
 
 type counting struct {

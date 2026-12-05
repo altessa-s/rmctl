@@ -53,7 +53,7 @@ func snapshotOf(tree *domain.Tree, top domain.ItemID) *snapshot {
 	seen := map[domain.ItemID]bool{top: true}
 	var walk func(folder domain.ItemID, dir string)
 	walk = func(folder domain.ItemID, dir string) {
-		children := slices.Clone(tree.Children(folder, false))
+		children := tree.Children(folder, false)
 		slices.SortFunc(children, func(a, b domain.Item) int {
 			return cmp.Or(a.Created.Compare(b.Created), strings.Compare(string(a.ID), string(b.ID)))
 		})
@@ -68,10 +68,8 @@ func snapshotOf(tree *domain.Tree, top domain.ItemID) *snapshot {
 				continue
 			}
 			name := domain.SafeName(it.Name)
-			if taken[foldName(name)] {
-				name = fetch.Disambiguated(name, it.ID, "")
-			}
-			taken[foldName(name)] = true
+			name = fetch.AvailableName(name, it.ID, "", func(key string) bool { return taken[key] })
+			taken[fetch.NameKey(name)] = true
 			sub := path.Join(dir, name)
 			s.folders[sub] = it.ID
 			s.paths[sub] = tree.Path(it.ID)
@@ -163,10 +161,6 @@ func (l local) find(rel string) (*localFile, bool) {
 // sameName reports whether two names are one but for their Unicode form:
 // the tablet writes NFC, macOS often NFD.
 func sameName(a, b string) bool { return a == b || norm.NFC.String(a) == norm.NFC.String(b) }
-
-// foldName is a name as a file system that ignores case and Unicode form
-// compares it: two names of one key are one file on macOS and Windows.
-func foldName(name string) string { return strings.ToLower(norm.NFC.String(name)) }
 
 // scan lists the files of dir: those the mirror uploads, outside what it
 // ignores.

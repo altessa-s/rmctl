@@ -108,7 +108,7 @@ func TestProduceRefuses(t *testing.T) {
 	}
 	missing := filepath.Join(dir, "missing")
 	err := localfs.New().Produce(t.Context(), filepath.Join(missing, "f"), write)
-	if err == nil || called || !strings.Contains(err.Error(), "no directory "+missing) || strings.Contains(err.Error(), ".part") {
+	if !errors.Is(err, os.ErrNotExist) || called || !strings.Contains(err.Error(), "no directory "+missing) || strings.Contains(err.Error(), ".part") {
 		t.Fatalf("a missing parent: %v, called %v", err, called)
 	}
 	file := filepath.Join(dir, "file")
@@ -330,5 +330,25 @@ func TestTempPreviews(t *testing.T) {
 	failed, _, err := p.Preview(t.Context(), "key", "x.pdf", func(io.Writer) error { return boom })
 	if !errors.Is(err, boom) || failed != "" {
 		t.Fatalf("%v %q", err, failed)
+	}
+}
+
+func TestTempPreviewPanicRemovesDirectory(t *testing.T) {
+	t.Parallel()
+	var dir string
+	func() {
+		defer func() {
+			if got := recover(); got != io.ErrUnexpectedEOF {
+				t.Fatalf("draw panic: %v", got)
+			}
+		}()
+		_, _, _ = (localfs.TempPreviews{}).Preview(t.Context(), "key", "book.pdf", func(w io.Writer) error {
+			dir = filepath.Dir(w.(*os.File).Name())
+			t.Cleanup(func() { _ = os.RemoveAll(dir) })
+			panic(io.ErrUnexpectedEOF)
+		})
+	}()
+	if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("staging directory after draw panic: %v", err)
 	}
 }

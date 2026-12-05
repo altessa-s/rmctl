@@ -5,17 +5,19 @@
 package mirror
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
+
+	coreio "github.com/altessa-s/go-atlas-core/io"
 )
 
 // journalVersion is the layout of a journal; another is refused.
@@ -86,14 +88,14 @@ func journalPath(dir string) string { return filepath.Join(dir, domain.MirrorJou
 // one, and one that does not decode is ErrJournal.
 func readJournal(files port.LocalFiles, dir string) (*journal, error) {
 	path := journalPath(dir)
-	_, isDir, exists, err := files.Stat(path)
+	size, isDir, exists, err := files.Stat(path)
 	if err != nil {
 		return nil, err
 	}
 	if !exists {
 		return newJournal(), nil
 	}
-	if isDir {
+	if isDir || size > maxJournal {
 		return nil, fmt.Errorf("%s: %w", path, ErrJournal)
 	}
 	r, err := files.Open(path)
@@ -101,18 +103,33 @@ func readJournal(files port.LocalFiles, dir string) (*journal, error) {
 		return nil, err
 	}
 	defer func() { _ = r.Close() }()
-	var buf bytes.Buffer
-	if _, err = io.Copy(&buf, io.LimitReader(r, maxJournal)); err != nil {
+	data, err := coreio.ReadAllLimited(r, maxJournal)
+	if err != nil {
+		if errors.Is(err, coreio.ErrReadLimitExceeded) {
+			return nil, fmt.Errorf("%s: %w: %w", path, ErrJournal, err)
+		}
 		return nil, err
 	}
 	j := &journal{}
-	if err = json.Unmarshal(buf.Bytes(), j); err != nil || j.Version != journalVersion {
+	if err = json.Unmarshal(data, j); err != nil || j.Version != journalVersion {
 		return nil, fmt.Errorf("%s: %w", path, ErrJournal)
+	}
+	for id, e := range j.Items {
+		if e.Path != "" && !localJournalPath(e.Path) ||
+			e.Output != "" && (!localJournalPath(e.Output) || !strings.HasPrefix(e.Output, domain.MirrorAnnotatedDir+"/")) {
+			return nil, fmt.Errorf("%s: %s has an invalid path: %w", path, id, ErrJournal)
+		}
 	}
 	if j.Items == nil {
 		j.Items = map[domain.ItemID]entry{}
 	}
 	return j, nil
+}
+
+// Journal paths are slash-separated names produced by the scan on this host.
+func localJournalPath(rel string) bool {
+	_, err := filepath.Localize(rel)
+	return rel != "." && err == nil
 }
 
 // write writes the journal of dir whole, or leaves the one there. It is
