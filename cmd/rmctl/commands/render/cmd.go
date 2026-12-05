@@ -18,13 +18,11 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
-// The values --mode, --grain, --paper and --unreadable-pages take, the
-// first of each the default.
+// The values for --mode, --grain and --paper, with each default first.
 var (
-	modes       = []port.PDFMode{port.PDFFresh, port.PDFPreserving, port.PDFRecomposed}                      //nolint:gochecknoglobals // a fixed list
-	grains      = []port.PDFGrain{port.PDFGrainMask, port.PDFGrainGroup}                                     //nolint:gochecknoglobals // a fixed list
-	papers      = []port.Paper{port.PaperA4, port.PaperLetter, port.PaperTablet}                             //nolint:gochecknoglobals // a fixed list
-	unreadables = []port.Unreadable{port.UnreadablePlaceholder, port.UnreadableBlank, port.UnreadableStrict} //nolint:gochecknoglobals // a fixed list
+	modes  = []port.PDFMode{port.PDFFresh, port.PDFPreserving, port.PDFRecomposed} //nolint:gochecknoglobals // a fixed list
+	grains = []port.PDFGrain{port.PDFGrainMask, port.PDFGrainGroup}                //nolint:gochecknoglobals // a fixed list
+	papers = []port.Paper{port.PaperA4, port.PaperLetter, port.PaperTablet}        //nolint:gochecknoglobals // a fixed list
 )
 
 // formats are the values --format takes and the extensions of -o that
@@ -52,16 +50,17 @@ type renderView struct {
 	RefusedPages    int    `json:"refused_pages"`
 	LinksDropped    int    `json:"links_dropped"`
 	UnreadablePages int    `json:"unreadable_pages"`
+	MissingPages    int    `json:"missing_pages"`
 }
 
 // flags are what render, or open, is asked; name is the command's.
 type flags struct {
-	name                                             string
-	dest, format, mode, grain, paper, id, unreadable string
-	page, quality                                    int
-	noTemplate                                       bool
-	scale                                            float64
-	tree                                             port.RenderTreeOptions
+	name                                 string
+	dest, format, mode, grain, paper, id string
+	page, quality                        int
+	noTemplate                           bool
+	scale                                float64
+	tree                                 port.RenderTreeOptions
 }
 
 // New returns the render command. It changes nothing; a local archive needs
@@ -103,14 +102,15 @@ func New(env *cliutil.Env) *cobra.Command {
 			own, 75.
 
 			--unreadable-pages is what becomes of a page whose .rm file is in the
-			document but does not parse, damaged or written by a newer tablet than
-			this rmctl reads: placeholder, the default, draws "Rendering error" in
+			document but does not parse. It may be damaged or written in a generation
+			this rmctl cannot read. The default, placeholder, draws "Rendering error" in
 			the middle of the page, on a plain sheet in a notebook or over the
 			original page of a PDF; blank draws it as a page nobody wrote on, on its
 			template or the original page without marks; strict fails, naming the
 			page. Either way the other pages are drawn as they are, and the answer
 			counts such pages as unreadable_pages. A page the tablet never wrote on
-			has no .rm file and is always drawn blank.
+			has no .rm file. It is drawn without marks and counted in missing_pages
+			without a warning. A single-page drawing counts only the selected page.
 
 			Without -o the file is written in the working directory under the
 			document's name: <name>-rendered.pdf, or <name>-p<N>.png, .jpg or .svg
@@ -189,7 +189,7 @@ func New(env *cliutil.Env) *cobra.Command {
 			if local {
 				report, rerr := r.RenderFile(cmd.Context(), args[0], f.dest, opts)
 				finish()
-				return f.answer(cmd, env, report, rerr)
+				return answer(cmd, env, opts.Unreadable, report, rerr)
 			}
 			folder, err := r.Folder(cmd.Context(), args[0])
 			if err != nil {
@@ -203,7 +203,7 @@ func New(env *cliutil.Env) *cobra.Command {
 			}
 			report, err := r.Render(cmd.Context(), args[0], f.dest, opts)
 			finish()
-			return f.answer(cmd, env, report, err)
+			return answer(cmd, env, opts.Unreadable, report, err)
 		},
 	}
 	fl := cmd.Flags()
@@ -216,7 +216,7 @@ func New(env *cliutil.Env) *cobra.Command {
 	fl.Float64Var(&f.scale, "scale", 1, "pixels per tablet unit of a PNG or a JPEG: 1 is 1404 pixels across")
 	fl.IntVar(&f.quality, "quality", 0, "quality of a JPEG, 1 to 100 (default: 0, the renderer's, 75)")
 	fl.BoolVar(&f.noTemplate, "no-template", false, "draw the pages without their templates")
-	fl.StringVar(&f.unreadable, "unreadable-pages", string(port.UnreadablePlaceholder), "a page that does not parse: placeholder, blank or strict")
+	cliutil.AddUnreadablePages(cmd)
 	fl.StringVar(&f.id, "id", "", "the document of a local archive that holds several: an id or a unique prefix")
 	fl.BoolVarP(&f.tree.All, "all", "a", false, "with a folder: draw the documents in the trash too")
 	fl.BoolVar(&f.tree.Incremental, "incremental", false, "with a folder: skip a document whose PDF is there, drawn from it as it is with these options")
@@ -228,11 +228,10 @@ func New(env *cliutil.Env) *cobra.Command {
 // completeValues completes the values of the drawing flags cmd has.
 func completeValues(cmd *cobra.Command) {
 	values := map[string][]string{
-		"format":           {"pdf", "png", "jpg", "svg"},
-		"mode":             names(modes),
-		"grain":            names(grains),
-		"paper":            names(papers),
-		"unreadable-pages": names(unreadables),
+		"format": {"pdf", "png", "jpg", "svg"},
+		"mode":   names(modes),
+		"grain":  names(grains),
+		"paper":  names(papers),
 	}
 	for flag, vals := range values {
 		if cmd.Flags().Lookup(flag) != nil {
@@ -252,21 +251,22 @@ func names[T ~string](values []T) []string {
 
 // answer prints what one document drawn wrote, with what the drawing could
 // not keep on standard error.
-func (f *flags) answer(cmd *cobra.Command, env *cliutil.Env, report port.RenderReport, err error) error {
+func answer(cmd *cobra.Command, env *cliutil.Env, policy port.Unreadable, report port.RenderReport, err error) error {
 	if err != nil {
 		return cliutil.PagesErr("render", err)
 	}
-	notes(cmd.ErrOrStderr(), "", report, port.Unreadable(strings.ToLower(f.unreadable)))
+	notes(cmd.ErrOrStderr(), "", report, policy)
 	return env.Emit(cmd, output.Fields(renderView{
 		Path: report.Path, Pages: report.Pages, SkippedBlocks: report.SkippedBlocks,
-		RefusedPages: report.RefusedPages, LinksDropped: report.LinksDropped, UnreadablePages: report.UnreadablePages,
+		RefusedPages: report.RefusedPages, LinksDropped: report.LinksDropped, UnreadablePages: report.UnreadablePages, MissingPages: report.MissingPages,
 	},
 		output.Field{Key: keyPath, Value: output.Path(report.Path)},
 		output.Field{Key: keyPages, Value: output.Count(report.Pages)},
 		output.Field{Key: "skipped_blocks", Value: output.Count(report.SkippedBlocks)},
 		output.Field{Key: "refused_pages", Value: output.Count(report.RefusedPages)},
 		output.Field{Key: "links_dropped", Value: output.Count(report.LinksDropped)},
-		output.Field{Key: "unreadable_pages", Value: output.Count(report.UnreadablePages)}))
+		output.Field{Key: "unreadable_pages", Value: output.Count(report.UnreadablePages)},
+		output.Field{Key: "missing_pages", Value: output.Count(report.MissingPages)}))
 }
 
 // treeFlags are the flags for a folder alone.
@@ -332,6 +332,7 @@ type treeDocument struct {
 	RefusedPages    int    `json:"refused_pages"`
 	LinksDropped    int    `json:"links_dropped"`
 	UnreadablePages int    `json:"unreadable_pages"`
+	MissingPages    int    `json:"missing_pages"`
 	Error           string `json:"error,omitempty"`
 }
 
@@ -352,7 +353,7 @@ func treeResult(r port.RenderTreeReport) output.Result {
 		dv := treeDocument{
 			Path: d.Report.Path, Document: d.LibraryPath, ID: string(d.Document.ID), Status: string(d.Status), Pages: d.Report.Pages,
 			SkippedBlocks: d.Report.SkippedBlocks, RefusedPages: d.Report.RefusedPages, LinksDropped: d.Report.LinksDropped,
-			UnreadablePages: d.Report.UnreadablePages,
+			UnreadablePages: d.Report.UnreadablePages, MissingPages: d.Report.MissingPages,
 		}
 		pages := output.Count(d.Report.Pages)
 		if d.Status != port.RenderRendered {
@@ -382,14 +383,15 @@ func (f *flags) options(cmd *cobra.Command) (port.RenderOptions, error) {
 	changed := cmd.Flags().Changed
 	opts := port.RenderOptions{
 		Paper: port.Paper(strings.ToLower(f.paper)), Document: f.id, NoTemplates: f.noTemplate,
-		Unreadable: port.Unreadable(strings.ToLower(f.unreadable)),
 	}
 	if !slices.Contains(papers, opts.Paper) {
 		return opts, cliutil.Usagef("%s: unknown --paper %q: use a4, letter or tablet", f.name, f.paper)
 	}
-	if !slices.Contains(unreadables, opts.Unreadable) {
-		return opts, cliutil.Usagef("%s: unknown --unreadable-pages %q: use placeholder, blank or strict", f.name, f.unreadable)
+	policy, err := cliutil.UnreadablePages(cmd)
+	if err != nil {
+		return opts, err
 	}
+	opts.Unreadable = policy
 	format, err := f.chosenFormat(changed)
 	if err != nil {
 		return opts, err

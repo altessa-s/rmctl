@@ -6,6 +6,7 @@ package port
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/altessa-s/rmctl/internal/domain"
@@ -64,6 +65,17 @@ const (
 	// UnreadableStrict fails the rendering, naming the page.
 	UnreadableStrict Unreadable = "strict"
 )
+
+// Validate checks the policy for rendering or extraction. An empty policy
+// uses the placeholder default.
+func (u Unreadable) Validate() error {
+	switch u {
+	case "", UnreadablePlaceholder, UnreadableBlank, UnreadableStrict:
+		return nil
+	default:
+		return fmt.Errorf("unknown unreadable page policy %q", u)
+	}
+}
 
 // Format is what a rendering is drawn as: the whole document as a PDF, or
 // one page as an image.
@@ -141,6 +153,8 @@ type RenderReport struct {
 	// not carry over; UnreadablePages the pages that did not parse at all,
 	// drawn as RenderOptions.Unreadable says.
 	SkippedBlocks, RefusedPages, LinksDropped, UnreadablePages int
+	// MissingPages counts listed pages drawn without a .rm file.
+	MissingPages int
 }
 
 // Renderer draws documents packed as .rmdoc archives. A build without the

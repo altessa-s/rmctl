@@ -64,7 +64,7 @@ func (s *Service) Inspect(_ context.Context, path string) (port.ArchiveReport, e
 // a .metadata, folders aside, with its pages parsed in its own order. Only
 // the .metadata, .content and .rm pages are read: an original PDF or EPUB,
 // thumbnails and the rest stay in the archive.
-func (s *Service) Pages(ctx context.Context, path string, selected []string) ([]port.DocumentText, error) {
+func (s *Service) Pages(ctx context.Context, path string, selected []string, policy port.Unreadable) ([]port.DocumentText, error) {
 	arc, err := s.archives.OpenArchive(path)
 	if err != nil {
 		return nil, err
@@ -88,7 +88,7 @@ func (s *Service) Pages(ctx context.Context, path string, selected []string) ([]
 		if !ok || it.Kind.IsFolder() {
 			continue
 		}
-		read, err := pages.ReadPages(ctx, s.pages, it, selected, fetch, pages.DefaultConcurrency)
+		read, err := pages.ReadPages(ctx, s.pages, it, selected, fetch, pages.DefaultConcurrency, policy)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", it.Name, err)
 		}

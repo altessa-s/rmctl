@@ -193,3 +193,25 @@ func TestE2E_Open(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(temp.Path)) })
 }
+
+func TestE2E_RenderMissingPage(t *testing.T) {
+	e := newE2E(t)
+	e.register()
+	archive := mixedPages(t)
+	e.ok("put", archive, "/", "--yes")
+	dir := t.TempDir()
+
+	for _, query := range []string{archive, "/Mixed"} {
+		code, out, stderr := e.rmctl("render", query, "--json", "-o", filepath.Join(dir, "all.pdf"))
+		if code != 0 || !strings.Contains(out, `"missing_pages": 1`) || !strings.Contains(out, `"unreadable_pages": 2`) || strings.Contains(stderr, "missing") {
+			t.Fatalf("%s: exit %d, %s%s", query, code, out, stderr)
+		}
+
+		for _, tc := range []struct{ page, count string }{{"1", "0"}, {"4", "1"}} {
+			code, out, stderr = e.rmctl("render", query, "--page", tc.page, "--unreadable-pages", "strict", "--json", "-o", filepath.Join(dir, "page.svg"))
+			if code != 0 || stderr != "" || !strings.Contains(out, `"missing_pages": `+tc.count) || !strings.Contains(out, `"unreadable_pages": 0`) {
+				t.Fatalf("%s page %s: exit %d, %s%s", query, tc.page, code, out, stderr)
+			}
+		}
+	}
+}

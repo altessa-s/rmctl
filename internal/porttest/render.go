@@ -90,7 +90,7 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 		default:
 			head = fmt.Sprintf("PNG %s p%d x%g %s", id, opts.Page, opts.Scale, opts.Paper)
 		}
-		report = port.RenderReport{Pages: 1, UnreadablePages: r.Report.UnreadablePages}
+		report = port.RenderReport{Pages: 1, UnreadablePages: r.Report.UnreadablePages, MissingPages: r.Report.MissingPages}
 	} else {
 		report.Pages = pages
 	}

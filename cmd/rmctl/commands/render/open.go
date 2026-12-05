@@ -6,7 +6,6 @@ package render
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
@@ -25,6 +24,7 @@ type openView struct {
 	RefusedPages    int    `json:"refused_pages"`
 	LinksDropped    int    `json:"links_dropped"`
 	UnreadablePages int    `json:"unreadable_pages"`
+	MissingPages    int    `json:"missing_pages"`
 }
 
 // NewOpen returns the open command. It changes nothing in the library; a
@@ -97,7 +97,7 @@ func NewOpen(env *cliutil.Env) *cobra.Command {
 			if report.Path == "" {
 				return cliutil.PagesErr("open", err)
 			}
-			notes(cmd.ErrOrStderr(), "", report.RenderReport, port.Unreadable(strings.ToLower(f.unreadable)))
+			notes(cmd.ErrOrStderr(), "", report.RenderReport, opts.Unreadable)
 			if eerr := env.Emit(cmd, openResult(report)); eerr != nil {
 				return eerr
 			}
@@ -116,7 +116,7 @@ func NewOpen(env *cliutil.Env) *cobra.Command {
 	fl.Float64Var(&f.scale, "scale", 1, "pixels per tablet unit of a PNG or a JPEG: 1 is 1404 pixels across")
 	fl.IntVar(&f.quality, "quality", 0, "quality of a JPEG, 1 to 100 (default: 0, the renderer's, 75)")
 	fl.BoolVar(&f.noTemplate, "no-template", false, "draw the pages without their templates")
-	fl.StringVar(&f.unreadable, "unreadable-pages", string(port.UnreadablePlaceholder), "a page that does not parse: placeholder, blank or strict")
+	cliutil.AddUnreadablePages(cmd)
 	fl.StringVar(&f.id, "id", "", "the document of a local archive that holds several: an id or a unique prefix")
 	completeValues(cmd)
 	return cmd
@@ -127,10 +127,11 @@ func NewOpen(env *cliutil.Env) *cobra.Command {
 func openResult(r port.OpenReport) output.Result {
 	return output.Fields(openView{
 		Path: r.Path, Drawn: r.Drawn, Pages: r.Pages, SkippedBlocks: r.SkippedBlocks,
-		RefusedPages: r.RefusedPages, LinksDropped: r.LinksDropped, UnreadablePages: r.UnreadablePages,
+		RefusedPages: r.RefusedPages, LinksDropped: r.LinksDropped, UnreadablePages: r.UnreadablePages, MissingPages: r.MissingPages,
 	},
 		output.Field{Key: keyPath, Value: output.Path(r.Path)},
 		output.Field{Key: "drawn", Value: output.Bool(r.Drawn)},
 		output.Field{Key: keyPages, Value: output.Count(r.Pages)},
-		output.Field{Key: "unreadable_pages", Value: output.Count(r.UnreadablePages)})
+		output.Field{Key: "unreadable_pages", Value: output.Count(r.UnreadablePages)},
+		output.Field{Key: "missing_pages", Value: output.Count(r.MissingPages)})
 }

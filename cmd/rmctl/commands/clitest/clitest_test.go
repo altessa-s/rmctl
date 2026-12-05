@@ -71,7 +71,7 @@ func TestFakeAnswersEveryPort(t *testing.T) {
 		t.Fatalf("Inspect %+v %v", r, err)
 	}
 	f.Local = []port.DocumentText{{}}
-	if d, err := svc.Archives.Pages(ctx, "a.rmdoc", []string{"1"}); err != nil || len(d) != 1 {
+	if d, err := svc.Archives.Pages(ctx, "a.rmdoc", []string{"1"}, port.UnreadableStrict); err != nil || len(d) != 1 {
 		t.Fatalf("Pages %v %v", d, err)
 	}
 	f.ArchiveErr = errors.New("unsupported")
@@ -185,7 +185,7 @@ func TestFakePages(t *testing.T) {
 	ctx := context.Background()
 	doc := port.DocumentText{Pages: []domain.Page{{ID: "p", Number: 1}}}
 	f := &Fake{Document: doc, Unmarked: port.UnmarkReport{Erased: 2}, PutErr: map[string]error{"bad.md": errors.New("bad")}}
-	if got, err := f.Pages(ctx, "q", []string{"1"}); err != nil || len(got.Pages) != 1 {
+	if got, err := f.Pages(ctx, "q", []string{"1"}, port.UnreadableStrict); err != nil || len(got.Pages) != 1 {
 		t.Fatal(got, err)
 	}
 	if got, err := f.Unmark(ctx, "q", nil); err != nil || got.Erased != 2 {
@@ -205,7 +205,7 @@ func TestFakePages(t *testing.T) {
 		t.Fatalf("%q", f.Calls())
 	}
 	for _, failing := range []*Fake{{PagesErr: domain.ErrPagesUnsupported}, {Err: errors.New("down")}} {
-		if _, err := failing.Pages(ctx, "q", nil); err == nil {
+		if _, err := failing.Pages(ctx, "q", nil, port.UnreadableStrict); err == nil {
 			t.Fatal("no error")
 		}
 		if _, err := failing.Unmark(ctx, "q", nil); err == nil {

@@ -47,9 +47,8 @@ var (
 	ErrAnnotationsDropped = errors.New("the new PDF has fewer pages, and pages it no longer has carry annotations; pass --drop-annotations to drop them")
 	// ErrNoSuchPage means a page number is beyond a document's pages.
 	ErrNoSuchPage = errors.New("no such page")
-	// ErrUnreadablePage means a page of a document drawn does not parse,
-	// and the drawing was asked to fail on one; its words say how to draw
-	// the document anyway, after the page and why it cannot be read.
+	// ErrUnreadablePage matches a page that could not be parsed. Render
+	// includes this hint when strict mode stops a drawing.
 	ErrUnreadablePage = errors.New("--unreadable-pages placeholder or blank draws the rest of the document")
 	// ErrFolderTags means tags were asked of a folder: the tablet tags
 	// documents and their pages, and a folder's .content holds no tags.
@@ -76,11 +75,14 @@ func (e *AmbiguousError) Error() string {
 type MalformedFileError struct {
 	File   string
 	Reason string
+	Cause  error
 }
 
 func (e *MalformedFileError) Error() string {
 	return fmt.Sprintf("malformed %s: %s", e.File, e.Reason)
 }
+
+func (e *MalformedFileError) Unwrap() error { return e.Cause }
 
 // MalformedFile builds a [MalformedFileError].
 func MalformedFile(file, reason string) *MalformedFileError {

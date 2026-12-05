@@ -81,6 +81,7 @@ type ArchiveDocumentReport struct {
 type Archives interface {
 	Inspect(ctx context.Context, path string) (ArchiveReport, error)
 	// Pages parses the pages of each document of the archive, in each
-	// document's order; pages restricts them as Pages.Pages does.
-	Pages(ctx context.Context, path string, pages []string) ([]DocumentText, error)
+	// document's order. Selection and unreadable page policy follow Pages.Pages,
+	// including the placeholder default for an empty policy.
+	Pages(ctx context.Context, path string, pages []string, policy Unreadable) ([]DocumentText, error)
 }

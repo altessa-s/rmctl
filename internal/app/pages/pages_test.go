@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/altessa-s/rmctl/internal/app/library"
 	"github.com/altessa-s/rmctl/internal/app/pages"
@@ -102,7 +103,7 @@ func texts(ps []domain.Page) []string {
 func TestPagesInOrder(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, library3()...)
-	got, err := f.svc.Pages(t.Context(), "/Diary", nil)
+	got, err := f.svc.Pages(t.Context(), "/Diary", nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +123,12 @@ func TestPagesInOrder(t *testing.T) {
 func TestPagesSelected(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, library3()...)
-	got, err := f.svc.Pages(t.Context(), "n1", []string{"3", porttest.PageID(0)})
+	got, err := f.svc.Pages(t.Context(), "n1", []string{"3", porttest.PageID(0)}, port.UnreadableStrict)
 	if err != nil || !slices.Equal(texts(got.Pages), []string{"one", "three"}) {
 		t.Fatalf("%v %v", texts(got.Pages), err)
 	}
 	for _, sel := range []string{"0", "4", "nope"} {
-		if _, err := f.svc.Pages(t.Context(), "n1", []string{sel}); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := f.svc.Pages(t.Context(), "n1", []string{sel}, port.UnreadableStrict); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("%s: %v", sel, err)
 		}
 	}
@@ -137,21 +138,21 @@ func TestPagesOfOtherDocuments(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, library3()...)
 	// A PDF without .rm pages has the pages its .content names, empty.
-	got, err := f.svc.Pages(t.Context(), "/Plain", nil)
-	if err != nil || len(got.Pages) != 1 || len(got.Pages[0].Paragraphs) != 0 {
+	got, err := f.svc.Pages(t.Context(), "/Plain", nil, port.UnreadableStrict)
+	if err != nil || len(got.Pages) != 1 || len(got.Pages[0].Paragraphs) != 0 || !got.Pages[0].Missing {
 		t.Fatalf("%+v %v", got, err)
 	}
 	// A document in the trash is still read.
-	if got, err = f.svc.Pages(t.Context(), "t1", nil); err != nil || len(got.Pages[0].Highlights) != 1 {
+	if got, err = f.svc.Pages(t.Context(), "t1", nil, port.UnreadableStrict); err != nil || len(got.Pages[0].Highlights) != 1 {
 		t.Fatalf("%+v %v", got, err)
 	}
-	if _, err := f.svc.Pages(t.Context(), "/Books", nil); !errors.Is(err, domain.ErrUnsupportedFile) {
+	if _, err := f.svc.Pages(t.Context(), "/Books", nil, port.UnreadableStrict); !errors.Is(err, domain.ErrUnsupportedFile) {
 		t.Fatalf("a folder: %v", err)
 	}
-	if _, err := f.svc.Pages(t.Context(), "/Nope", nil); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.svc.Pages(t.Context(), "/Nope", nil, port.UnreadableStrict); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := f.svc.Pages(t.Context(), "/", nil); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := f.svc.Pages(t.Context(), "/", nil, port.UnreadableStrict); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("the top level: %v", err)
 	}
 }
@@ -168,8 +169,8 @@ func TestPagesWithoutOrder(t *testing.T) {
 	p := porttest.NewPages()
 	lib := library.New(c, c, c)
 	svc := pages.New(lib, pages.NewReader(lib, p), p, p, c, c, porttest.NewMemFiles(), porttest.NewIDs("x"), porttest.NewClock(porttest.Epoch))
-	got, err := svc.Pages(t.Context(), "n9", nil)
-	if err != nil || len(got.Pages) != 1 || got.Pages[0].ID != "page-a" {
+	got, err := svc.Pages(t.Context(), "n9", nil, port.UnreadableStrict)
+	if err != nil || len(got.Pages) != 1 || got.Pages[0].ID != "page-a" || got.Pages[0].Missing {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -180,18 +181,20 @@ func TestPagesFailures(t *testing.T) {
 		f := newFixture(t, library3()...)
 		boom := errors.New(method + " failed")
 		f.cloud.Fail[method] = boom
-		if _, err := f.svc.Pages(t.Context(), "n1", nil); !errors.Is(err, boom) {
+		if _, err := f.svc.Pages(t.Context(), "n1", nil, port.UnreadableStrict); !errors.Is(err, boom) {
 			t.Errorf("%s: %v", method, err)
 		}
 	}
 	f := newFixture(t, library3()...)
 	f.pages.Fail["ReadPage"] = domain.ErrPagesUnsupported
-	if _, err := f.svc.Pages(t.Context(), "n1", nil); !errors.Is(err, domain.ErrPagesUnsupported) {
-		t.Fatal(err)
+	for _, policy := range []port.Unreadable{port.UnreadableStrict, port.UnreadablePlaceholder, port.UnreadableBlank} {
+		if _, err := f.svc.Pages(t.Context(), "n1", nil, policy); !errors.Is(err, domain.ErrPagesUnsupported) {
+			t.Fatalf("%s: %v", policy, err)
+		}
 	}
 	bad := newFixture(t, porttest.Doc{ID: "b1", Name: "Bad", Pages: [][]byte{[]byte("not a page")}})
 	var malformed *domain.MalformedFileError
-	if _, err := bad.svc.Pages(t.Context(), "b1", nil); !errors.As(err, &malformed) || !strings.Contains(err.Error(), "page 1") {
+	if _, err := bad.svc.Pages(t.Context(), "b1", nil, port.UnreadableStrict); !errors.As(err, &malformed) || !strings.Contains(err.Error(), "page 1") {
 		t.Fatal(err)
 	}
 }
@@ -224,7 +227,7 @@ func TestUnmark(t *testing.T) {
 	if changed != 3 { // two pages and the metadata
 		t.Fatalf("%d files changed", changed)
 	}
-	got, err := f.svc.Pages(t.Context(), "p1", nil)
+	got, err := f.svc.Pages(t.Context(), "p1", nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +269,7 @@ func TestUnmarkSelectedPagesAndConflict(t *testing.T) {
 	if err != nil || report.Erased != 1 || report.Pages != 1 {
 		t.Fatalf("%+v %v", report, err)
 	}
-	got, _ := f.svc.Pages(t.Context(), "p1", nil)
+	got, _ := f.svc.Pages(t.Context(), "p1", nil, port.UnreadableStrict)
 	if len(got.Pages[0].Highlights) != 2 || len(got.Pages[2].Highlights) != 0 {
 		t.Fatalf("%+v", got.Pages)
 	}
@@ -331,7 +334,7 @@ func TestNotebookFromMarkdown(t *testing.T) {
 	if d.Sheet != domain.SheetOf(domain.DeviceRM2) || d.Column != domain.ColumnWide || d.Paragraphs[0].Style != domain.StyleHeading || d.Author == [16]byte{} {
 		t.Fatalf("%+v", d)
 	}
-	got, err := f.svc.Pages(t.Context(), string(it.ID), nil)
+	got, err := f.svc.Pages(t.Context(), string(it.ID), nil, port.UnreadableStrict)
 	if err != nil || len(got.Pages) != 1 || texts(got.Pages)[0] != "Title" {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -544,7 +547,7 @@ func TestUnmarkCountsMarkerStrokes(t *testing.T) {
 	if err != nil || report.Erased != 4 || report.Highlights != 1 || report.Strokes != 3 || report.Pages != 2 {
 		t.Fatalf("%+v %v", report, err)
 	}
-	got, err := f.svc.Pages(t.Context(), "m1", nil)
+	got, err := f.svc.Pages(t.Context(), "m1", nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,5 +555,79 @@ func TestUnmarkCountsMarkerStrokes(t *testing.T) {
 		if pg.Stats.Marks != 0 {
 			t.Errorf("page %d still has %d marks", pg.Number, pg.Stats.Marks)
 		}
+	}
+}
+
+type pageReaderFunc func([]byte) (domain.Page, error)
+
+func (fn pageReaderFunc) ReadPage(data []byte) (domain.Page, error) { return fn(data) }
+
+func TestStrictWaitsForEarlierPage(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		it := domain.Item{ID: "doc", Files: []domain.File{{Name: "doc/first.rm"}, {Name: "doc/second.rm"}, {Name: "doc/last.rm"}}}
+		reader := porttest.NewPages()
+		fetch := func(_ context.Context, file domain.File) ([]byte, error) {
+			switch file.Name {
+			case "doc/first.rm":
+				// Let the other worker finish page 2 before page 1 can fail.
+				synctest.Wait()
+				if got := reader.Count("ReadPage"); got != 1 {
+					t.Errorf("parsed %d pages before page 1, want only page 2", got)
+				}
+			case "doc/last.rm":
+				t.Error("fetched page 3 after an unreadable page")
+			}
+			return []byte("damaged"), nil
+		}
+		got, err := pages.ReadPages(t.Context(), reader, it, nil, fetch, 2, port.UnreadableStrict)
+		if len(got) != 0 || !errors.Is(err, domain.ErrUnreadablePage) || err.Error() != "page 1 (first) does not parse" {
+			t.Fatalf("strict read: %+v %v", got, err)
+		}
+	})
+}
+
+func TestReadPagesKeepsReadableContent(t *testing.T) {
+	t.Parallel()
+	it := domain.Item{ID: "doc", Files: []domain.File{{Name: "doc/bad.rm"}, {Name: "doc/old.rm"}, {Name: "doc/good.rm"}}}
+	parser := porttest.NewPages()
+	reader := pageReaderFunc(func(data []byte) (domain.Page, error) {
+		if string(data) == "old" {
+			return domain.Page{}, domain.ErrPageVersion
+		}
+		return parser.ReadPage(data)
+	})
+	fetch := func(_ context.Context, file domain.File) ([]byte, error) {
+		switch file.Name {
+		case "doc/old.rm":
+			return []byte("old"), nil
+		case "doc/good.rm":
+			return porttest.PageBytes(para("kept"), nil, 0), nil
+		default:
+			return []byte("damaged"), nil
+		}
+	}
+	for _, policy := range []port.Unreadable{"", port.UnreadablePlaceholder, port.UnreadableBlank} {
+		got, err := pages.ReadPages(t.Context(), reader, it, nil, fetch, 2, policy)
+		if err != nil || len(got) != 3 || !slices.Equal(texts(got), []string{"kept"}) {
+			t.Fatalf("%q: %+v, %v", policy, got, err)
+		}
+		for i, id := range []string{"bad", "old", "good"} {
+			p := got[i]
+			if p.ID != id || p.Number != i+1 || p.Missing || (p.Unreadable != nil) != (i < 2) {
+				t.Fatalf("%q page %d: %+v", policy, i+1, p)
+			}
+			if e := p.Unreadable; e != nil && (e.ID != id || e.Number != i+1 || e.Unsupported != (i == 1)) {
+				t.Fatalf("%q page %d: %+v", policy, i+1, e)
+			}
+		}
+	}
+}
+
+func TestReadPagesRejectsUnknownPolicy(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, library3()...)
+	if _, err := f.svc.Pages(t.Context(), "n1", nil, "typo"); err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Fatalf("unknown unreadable page policy: %v", err)
 	}
 }

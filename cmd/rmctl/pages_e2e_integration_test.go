@@ -11,9 +11,13 @@
 package main
 
 import (
+	"archive/zip"
+	"bytes"
 	"encoding/json/v2"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -157,5 +161,95 @@ func TestE2E_PutNotebookReplaceDryRun(t *testing.T) {
 	}
 	if e.names()["good"] == nil {
 		t.Fatal("the good file of the batch was not uploaded")
+	}
+}
+
+// mixedPages combines tablet-written pages, a legacy header, damaged bytes and an untouched page.
+func mixedPages(t *testing.T) string {
+	t.Helper()
+	const id = "ae000000-0000-4000-8000-000000000001"
+	files := map[string][]byte{
+		id + ".metadata":  []byte(`{"visibleName":"Mixed","type":"DocumentType","lastModified":"1700000000000"}`),
+		id + ".content":   []byte(`{"fileType":"notebook","formatVersion":1,"pages":["before","old","bad","absent","after","marks"]}`),
+		id + "/before.rm": tabletPage(t, "Bold_Heading_Bullet_Normal.rm"),
+		id + "/old.rm":    []byte("reMarkable .lines file, version=5          "),
+		id + "/bad.rm":    []byte("damaged"),
+		id + "/after.rm":  tabletPage(t, "Bold_Heading_Bullet_Normal.rm"),
+		id + "/marks.rm":  tabletPage(t, "Wikipedia_highlighted_p1.rm"),
+	}
+	// Create only file entries, as a device archive does.
+	var buf bytes.Buffer
+	archive := zip.NewWriter(&buf)
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		w, err := archive.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = w.Write(files[name]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := archive.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), "mixed.rmdoc")
+	if err := os.WriteFile(path, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestE2E_UnreadablePages(t *testing.T) {
+	e := newE2E(t)
+	e.register()
+	archive := mixedPages(t)
+	e.ok("put", archive, "/", "--yes")
+
+	const first = "page 2 (old) is of a format this rmctl does not read"
+	const warnings = "Mixed: " + first + "; skipping its text\nMixed: page 3 (bad) does not parse; skipping its text\n"
+	for _, query := range []string{archive, "/Mixed"} {
+		for _, cmd := range []string{"text", "highlights"} {
+			args := []string{cmd, query, "--json"}
+			for _, flags := range [][]string{nil, {"--unreadable-pages", "Placeholder"}, {"--unreadable-pages", "BLANK"}} {
+				code, out, stderr := e.rmctl(append(slices.Clone(args), flags...)...)
+				if code != 0 || stderr != warnings || !strings.Contains(out, `"unreadable_pages": 2`) || !strings.Contains(out, `"missing_pages": 1`) {
+					t.Fatalf("%s %v: exit %d\n%s%s", query, flags, code, out, stderr)
+				}
+				if cmd == "text" && strings.Count(out, "B is a letter of the alphabet") != 2 ||
+					cmd == "highlights" && (!strings.Contains(out, "The reMarkable uses electronic paper") || !strings.Contains(out, `"page": 6`)) {
+					t.Fatalf("%s lost readable content: %s", cmd, out)
+				}
+			}
+
+			code, out, stderr := e.rmctl(cmd, query, "--page", "bad,old", "--unreadable-pages", "Strict")
+			if code != 1 || out != "" || !strings.HasSuffix(stderr, first+"\n") || strings.Count(stderr, first) != 1 {
+				t.Fatalf("strict %s: exit %d %q %q", cmd, code, out, stderr)
+			}
+
+			code, out, stderr = e.rmctl(cmd, query, "--page", "absent", "--json", "--unreadable-pages", "strict")
+			if code != 0 || stderr != "" || !strings.Contains(out, `"missing_pages": 1`) || !strings.Contains(out, `"unreadable_pages": 0`) {
+				t.Fatalf("absent page: exit %d %q %q", code, out, stderr)
+			}
+		}
+	}
+}
+
+func TestE2E_HighlightsRetryPartialNote(t *testing.T) {
+	e := newE2E(t)
+	e.register()
+	e.ok("put", mixedPages(t), "/", "--yes")
+	dir := t.TempDir()
+	args := []string{"highlights", "/", "-o", dir, "--incremental", "--json"}
+	for range 2 {
+		code, out, stderr := e.rmctl(args...)
+		if code != 0 || !strings.Contains(out, `"written": 1`) || !strings.Contains(out, `"unreadable_pages": 2`) || !strings.Contains(out, `"missing_pages": 1`) ||
+			!strings.Contains(stderr, "/Mixed: page 2 (old)") || !strings.Contains(stderr, "/Mixed: page 3 (bad)") {
+			t.Fatalf("partial note: exit %d, %s%s", code, out, stderr)
+		}
+	}
+	code, out, _ := e.rmctl(append(args, "--unreadable-pages", "strict")...)
+	if code != 1 || !strings.Contains(out, `"failed": 1`) || !strings.Contains(out, "page 2 (old) is of a format this rmctl does not read") {
+		t.Fatalf("strict reused a partial note: exit %d %s", code, out)
 	}
 }

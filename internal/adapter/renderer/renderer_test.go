@@ -88,7 +88,7 @@ func TestRenderPDF(t *testing.T) {
 	for _, m := range []port.PDFMode{port.PDFFresh, port.PDFPreserving, port.PDFRecomposed} {
 		for _, p := range []port.Paper{port.PaperA4, port.PaperLetter, port.PaperTablet} {
 			out, report, err := draw(t.Context(), r, notes(t), "", port.RenderOptions{Mode: m, Paper: p})
-			if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) || report.Pages != 3 || report.SkippedBlocks != 0 {
+			if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) || report.Pages != 3 || report.SkippedBlocks != 0 || report.MissingPages != 0 {
 				t.Fatalf("%s %s: %+v %v", m, p, report, err)
 			}
 		}
@@ -115,7 +115,7 @@ func TestRenderPNG(t *testing.T) {
 		width int
 	}{{1, 1404}, {0.5, 702}} {
 		out, report, err := draw(t.Context(), r, notes(t), "a1b2", port.RenderOptions{Page: 2, Scale: c.scale, Paper: port.PaperA4})
-		if err != nil || report.Pages != 1 {
+		if err != nil || report.Pages != 1 || report.MissingPages != 0 {
 			t.Fatalf("%+v %v", report, err)
 		}
 		config, err := png.DecodeConfig(bytes.NewReader(out))
@@ -298,8 +298,8 @@ func TestOptionMapping(t *testing.T) {
 	}
 }
 
-// damaged is the notebook of notes with page 2's .rm file replaced by page.
-func damaged(t *testing.T, page []byte) []byte {
+// withSecondPage replaces page 2's file, or omits it when name is empty.
+func withSecondPage(t *testing.T, name string, page []byte) []byte {
 	t.Helper()
 	data := notes(t)
 	in, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -309,21 +309,21 @@ func damaged(t *testing.T, page []byte) []byte {
 	var b bytes.Buffer
 	out := zip.NewWriter(&b)
 	for _, f := range in.File {
-		w, err := out.Create(f.Name)
+		if f.Name != "a1b2/p2.rm" {
+			if err := out.Copy(f); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if name == "" {
+			continue
+		}
+
+		w, err := out.Create(name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		content := page
-		if f.Name != "a1b2/p2.rm" {
-			r, err := f.Open()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if content, err = io.ReadAll(r); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if _, err = w.Write(content); err != nil {
+		if _, err = w.Write(page); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -333,12 +333,38 @@ func damaged(t *testing.T, page []byte) []byte {
 	return b.Bytes()
 }
 
+func TestRenderMissingPage(t *testing.T) {
+	t.Parallel()
+	r := testRenderer(t)
+	for _, name := range []string{"", "other/p2.rm", "p2.rm"} {
+		archive := withSecondPage(t, name, []byte("unused"))
+		for _, tc := range []struct{ page, pages, missing int }{{0, 3, 1}, {2, 1, 1}, {1, 1, 0}} {
+			opts := port.RenderOptions{Page: tc.page, Format: port.FormatSVG, Unreadable: port.UnreadableStrict}
+			_, report, err := draw(t.Context(), r, archive, "a1b2", opts)
+			if err != nil || report.Pages != tc.pages || report.MissingPages != tc.missing || report.UnreadablePages != 0 {
+				t.Fatalf("entry %q, page %d: %+v, %v", name, tc.page, report, err)
+			}
+		}
+	}
+}
+
+// Device-layout archives allow at most two path components. The renderer
+// rejects a nested entry before it can report any page counts.
+func TestRenderRejectsNestedPage(t *testing.T) {
+	t.Parallel()
+	archive := withSecondPage(t, "a1b2/sub/p2.rm", []byte("unused"))
+	_, _, err := draw(t.Context(), testRenderer(t), archive, "a1b2", port.RenderOptions{})
+	if !errors.Is(err, rmrender.ErrInvalidArgument) {
+		t.Fatalf("nested page: %v", err)
+	}
+}
+
 // A page that does not parse is drawn as the option says, and counted, in
 // the whole document and drawn alone; strict fails naming it, from 1.
 func TestRenderUnreadable(t *testing.T) {
 	t.Parallel()
 	r := testRenderer(t)
-	archive := damaged(t, []byte("not a page"))
+	archive := withSecondPage(t, "a1b2/p2.rm", []byte("not a page"))
 	for _, u := range []port.Unreadable{"", port.UnreadablePlaceholder, port.UnreadableBlank} {
 		out, report, err := draw(t.Context(), r, archive, "", port.RenderOptions{Unreadable: u})
 		if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) || report.Pages != 3 || report.UnreadablePages != 1 {
@@ -367,7 +393,7 @@ func TestRenderUnreadable(t *testing.T) {
 		t.Fatalf("strict readable page: %+v %v", report, err)
 	}
 	// A page of a newer version than this build reads says so.
-	newer := damaged(t, []byte("reMarkable .lines file, version=9          "))
+	newer := withSecondPage(t, "a1b2/p2.rm", []byte("reMarkable .lines file, version=9          "))
 	_, _, err = draw(t.Context(), r, newer, "", port.RenderOptions{Unreadable: port.UnreadableStrict})
 	if !errors.Is(err, domain.ErrUnreadablePage) || !strings.Contains(err.Error(), "page 2 (p2) is of a format this rmctl does not read") {
 		t.Fatalf("newer: %v", err)

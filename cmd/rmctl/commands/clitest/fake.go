@@ -323,7 +323,7 @@ func (a *archivesFake) Inspect(_ context.Context, path string) (port.ArchiveRepo
 }
 
 // Pages implements port.Archives.
-func (a *archivesFake) Pages(_ context.Context, path string, pages []string) ([]port.DocumentText, error) {
+func (a *archivesFake) Pages(_ context.Context, path string, pages []string, _ port.Unreadable) ([]port.DocumentText, error) {
 	f := (*Fake)(a)
 	if err := f.record("LocalPages", append([]string{path}, pages...)...); err != nil {
 		return nil, err
@@ -612,7 +612,7 @@ func (f *Fake) pagesErr(method string, args ...string) error {
 	return f.PagesErr
 }
 
-func (f *Fake) Pages(_ context.Context, query string, pages []string) (port.DocumentText, error) {
+func (f *Fake) Pages(_ context.Context, query string, pages []string, _ port.Unreadable) (port.DocumentText, error) {
 	if err := f.pagesErr("Pages", append([]string{query}, pages...)...); err != nil {
 		return port.DocumentText{}, err
 	}

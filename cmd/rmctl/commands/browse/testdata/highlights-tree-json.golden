@@ -2,6 +2,8 @@
   "dir": "vault",
   "documents": [
     {
+      "unreadable_pages": 0,
+      "missing_pages": 0,
       "path": "vault/A.md",
       "document": "/Books/A.pdf",
       "id": "d1",
@@ -9,6 +11,8 @@
       "highlights": 7
     },
     {
+      "unreadable_pages": 0,
+      "missing_pages": 0,
       "path": "vault/B.md",
       "document": "/Books/B",
       "id": "d2",
@@ -16,6 +20,8 @@
       "highlights": 0
     },
     {
+      "unreadable_pages": 0,
+      "missing_pages": 0,
       "path": "vault/C.md",
       "document": "/Books/C",
       "id": "d3",
@@ -23,6 +29,8 @@
       "highlights": 0
     },
     {
+      "unreadable_pages": 0,
+      "missing_pages": 0,
       "path": "vault/Sub/D.md",
       "document": "/Books/Sub/D",
       "id": "d4",

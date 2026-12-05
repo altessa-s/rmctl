@@ -6,10 +6,12 @@ package pages
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/altessa-s/go-atlas-core/runtime/concurrency"
 
@@ -133,34 +135,75 @@ func pick(slots []slot, selected []string) ([]slot, error) {
 
 // Read parses the selected pages of it, in order. A page whose file the
 // index lacks is a page with nothing on it.
-func (r *Reader) Read(ctx context.Context, it domain.Item, selected []string) ([]domain.Page, error) {
-	return ReadPages(ctx, r.pages, it, selected, r.lib.Read, r.concur)
+func (r *Reader) Read(ctx context.Context, it domain.Item, selected []string, policy port.Unreadable) ([]domain.Page, error) {
+	return ReadPages(ctx, r.pages, it, selected, r.lib.Read, r.concur, policy)
 }
 
 // ReadPages parses the selected pages of it in the document's order,
 // reading its files with fetch, concur at a time: the one reading of pages
 // the cloud and a local archive share. A page whose file the index lacks
 // is a page with nothing on it.
-func ReadPages(ctx context.Context, pr port.PageReader, it domain.Item, selected []string, fetch Fetch, concur int) ([]domain.Page, error) {
+func ReadPages(
+	ctx context.Context, pr port.PageReader, it domain.Item, selected []string, fetch Fetch, concur int, policy port.Unreadable,
+) ([]domain.Page, error) {
+	if err := policy.Validate(); err != nil {
+		return nil, err
+	}
+
 	picked, err := slots(ctx, it, selected, fetch)
 	if err != nil {
 		return nil, err
 	}
-	return concurrency.ProcessCollect(ctx, picked, func(ctx context.Context, sl slot) (domain.Page, error) {
-		if !sl.found {
-			return domain.Page{ID: sl.id, Number: sl.number}, nil
+
+	// A strict failure rules out later slots, but an earlier page may still
+	// be in flight and must have a chance to report its own failure.
+	var first atomic.Pointer[domain.PageReadError]
+	read, err := concurrency.ProcessCollect(ctx, picked, func(ctx context.Context, sl slot) (domain.Page, error) {
+		if failed := first.Load(); failed != nil && sl.number > failed.Number {
+			return domain.Page{}, nil
 		}
-		data, err := fetch(ctx, sl.file)
-		if err != nil {
-			return domain.Page{}, err
+
+		p, readErr := sl.read(ctx, pr, fetch)
+		if policy == port.UnreadableStrict && p.Unreadable != nil {
+			for prev := first.Load(); prev == nil || sl.number < prev.Number; prev = first.Load() {
+				if first.CompareAndSwap(prev, p.Unreadable) {
+					break
+				}
+			}
 		}
-		p, err := pr.ReadPage(data)
-		if err != nil {
+		return p, readErr
+	}, concurrency.WithConcurrency[slot](max(concur, 1)), concurrency.WithStopOnError[slot]())
+	if err != nil {
+		return nil, err
+	}
+
+	if failed := first.Load(); failed != nil {
+		return nil, failed
+	}
+	return read, nil
+}
+
+func (sl slot) read(ctx context.Context, pr port.PageReader, fetch Fetch) (domain.Page, error) {
+	if !sl.found {
+		return domain.Page{ID: sl.id, Number: sl.number, Missing: true}, nil
+	}
+
+	data, err := fetch(ctx, sl.file)
+	if err != nil {
+		return domain.Page{}, err
+	}
+
+	p, err := pr.ReadPage(data)
+	if err != nil {
+		unsupported := errors.Is(err, domain.ErrPageVersion)
+		if _, malformed := errors.AsType[*domain.MalformedFileError](err); !malformed && !unsupported {
 			return domain.Page{}, fmt.Errorf("page %d: %w", sl.number, err)
 		}
-		p.ID, p.Number = sl.id, sl.number
-		return p, nil
-	}, concurrency.WithConcurrency[slot](max(concur, 1)), concurrency.WithStopOnError[slot]())
+		p = domain.Page{Unreadable: &domain.PageReadError{Number: sl.number, ID: sl.id, Unsupported: unsupported, Cause: err}}
+	}
+
+	p.ID, p.Number = sl.id, sl.number
+	return p, nil
 }
 
 // Contains reports whether any typed paragraph or highlighted passage of

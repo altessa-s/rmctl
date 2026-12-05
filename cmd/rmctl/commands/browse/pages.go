@@ -33,12 +33,21 @@ func pagesService(cmd *cobra.Command, env *cliutil.Env) (port.Pages, error) {
 // pageFlags are the flags text and highlights share.
 type pageFlags struct {
 	pages  []string
+	policy port.Unreadable
 	format string
 	// note says the command writes notes too: highlights does.
 	note bool
 }
 
 func (f *pageFlags) add(cmd *cobra.Command) {
+	cmd.Long += "\n" + heredoc.Doc(`
+		With --unreadable-pages placeholder (the default) or blank, a page that
+		cannot be read contributes no text. A warning names each such page.
+		Strict fails on the first one in document order. JSON counts these as
+		unreadable_pages. A listed page without a .rm file stays empty and counts
+		toward missing_pages without a warning. Counts cover the selected pages.
+	`)
+	cliutil.AddUnreadablePages(cmd)
 	cmd.Flags().StringArrayVar(&f.pages, "page", nil, "only this page: a number from 1 or a page id (repeat or comma-separate)")
 	formats := "text, markdown, json"
 	if f.note {
@@ -79,9 +88,12 @@ func (f *pageFlags) load(cmd *cobra.Command, env *cliutil.Env, query string) (do
 		if nerr != nil {
 			return nil, "", true, nerr
 		}
-		docs, perr := a.Pages(cmd.Context(), query, selected)
+		docs, perr := a.Pages(cmd.Context(), query, selected, f.policy)
 		if perr != nil {
 			return nil, "", true, cliutil.PagesErr(cmd.Name(), perr)
+		}
+		for _, doc := range docs {
+			warnUnreadable(cmd.ErrOrStderr(), doc.Item.Name, port.Diagnostics(doc.Pages))
 		}
 		return docs, format, true, nil
 	}
@@ -89,11 +101,18 @@ func (f *pageFlags) load(cmd *cobra.Command, env *cliutil.Env, query string) (do
 	if err != nil {
 		return nil, "", false, err
 	}
-	doc, err := p.Pages(cmd.Context(), query, selected)
+	doc, err := p.Pages(cmd.Context(), query, selected, f.policy)
 	if err != nil {
 		return nil, "", false, cliutil.PagesErr(cmd.Name(), err)
 	}
+	warnUnreadable(cmd.ErrOrStderr(), doc.Item.Name, port.Diagnostics(doc.Pages))
 	return []port.DocumentText{doc}, format, false, nil
+}
+
+func warnUnreadable(w io.Writer, name string, diagnostics port.PageDiagnostics) {
+	for _, page := range diagnostics.Unreadable {
+		cliutil.Notef(w, "%s: %s; skipping its text", name, page)
+	}
 }
 
 // heading separates the documents of an archive in text and markdown.
@@ -153,6 +172,11 @@ func newText(env *cliutil.Env) *cobra.Command {
 		ValidArgsFunction: cliutil.UpTo(1, cliutil.OrFiles(cliutil.CompleteRemote(env, false), "rmdoc")),
 		SilenceUsage:      true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			policy, err := cliutil.UnreadablePages(cmd)
+			if err != nil {
+				return err
+			}
+			f.policy = policy
 			docs, format, local, err := f.load(cmd, env, args[0])
 			if err != nil {
 				return err
@@ -306,14 +330,24 @@ type textPageView struct {
 	Paragraphs []paragraphView `json:"paragraphs"`
 }
 
+type pageCounts struct {
+	UnreadablePages int `json:"unreadable_pages"`
+	MissingPages    int `json:"missing_pages"`
+}
+
+func counts(d port.PageDiagnostics) pageCounts {
+	return pageCounts{UnreadablePages: len(d.Unreadable), MissingPages: d.Missing}
+}
+
 type textDocView struct {
+	pageCounts
 	ID    string         `json:"id"`
 	Name  string         `json:"name"`
 	Pages []textPageView `json:"pages"`
 }
 
 func textView(doc port.DocumentText) textDocView {
-	v := textDocView{ID: string(doc.Item.ID), Name: doc.Item.Name, Pages: []textPageView{}}
+	v := textDocView{pageCounts: counts(port.Diagnostics(doc.Pages)), ID: string(doc.Item.ID), Name: doc.Item.Name, Pages: []textPageView{}}
 	for _, p := range doc.Pages {
 		pv := textPageView{Number: p.Number, ID: p.ID, Paragraphs: []paragraphView{}}
 		for _, para := range p.Paragraphs {
@@ -334,13 +368,14 @@ type highlightView struct {
 }
 
 type highlightsDocView struct {
+	pageCounts
 	ID         string          `json:"id"`
 	Name       string          `json:"name"`
 	Highlights []highlightView `json:"highlights"`
 }
 
 func highlightsView(doc port.DocumentText) highlightsDocView {
-	v := highlightsDocView{ID: string(doc.Item.ID), Name: doc.Item.Name, Highlights: []highlightView{}}
+	v := highlightsDocView{pageCounts: counts(port.Diagnostics(doc.Pages)), ID: string(doc.Item.ID), Name: doc.Item.Name, Highlights: []highlightView{}}
 	for _, p := range doc.Pages {
 		for _, h := range p.Highlights {
 			v.Highlights = append(v.Highlights, highlightView{

@@ -11,8 +11,34 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
+
 	"github.com/altessa-s/rmctl/internal/domain"
+	"github.com/altessa-s/rmctl/internal/port"
 )
+
+// AddUnreadablePages registers the common page policy and its completions.
+func AddUnreadablePages(cmd *cobra.Command) {
+	const flag = "unreadable-pages"
+	cmd.Flags().String(flag, string(port.UnreadablePlaceholder), "a page that does not parse: placeholder, blank or strict")
+	values := []string{string(port.UnreadablePlaceholder), string(port.UnreadableBlank), string(port.UnreadableStrict)}
+	CompleteFlags(cmd, map[string]cobra.CompletionFunc{flag: cobra.FixedCompletions(values, cobra.ShellCompDirectiveNoFileComp)})
+}
+
+// UnreadablePages reads the policy before the command opens a document.
+func UnreadablePages(cmd *cobra.Command) (port.Unreadable, error) {
+	raw, err := cmd.Flags().GetString("unreadable-pages")
+	if err != nil {
+		return "", err
+	}
+	policy := port.Unreadable(strings.ToLower(raw))
+	switch policy {
+	case port.UnreadablePlaceholder, port.UnreadableBlank, port.UnreadableStrict:
+		return policy, nil
+	default:
+		return "", Usagef("%s: unknown --unreadable-pages %q: use placeholder, blank or strict", cmd.Name(), raw)
+	}
+}
 
 // ErrNoPages is what a page command says when this build reads no pages.
 var ErrNoPages = errors.New("this build reads no pages: rebuild with cgo and a C23 compiler")

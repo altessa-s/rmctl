@@ -4,11 +4,38 @@
 
 package domain
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrPagesUnsupported means this build reads no .rm pages: it was built
 // without cgo, and the page format library is C.
 var ErrPagesUnsupported = errors.New("this build of rmctl reads no .rm pages (built without cgo)")
+
+// ErrPageVersion means the page uses a format this build cannot read.
+var ErrPageVersion = errors.New("unsupported page generation")
+
+// PageReadError identifies a page that could not be parsed.
+type PageReadError struct {
+	Number      int
+	ID          string
+	Unsupported bool
+	Cause       error
+}
+
+func (e *PageReadError) Error() string {
+	reason := "does not parse"
+	if e.Unsupported {
+		reason = "is of a format this rmctl does not read"
+	}
+	return fmt.Sprintf("page %d (%s) %s", e.Number, e.ID, reason)
+}
+
+// Is lets callers recognize a page failure independently of the parser.
+func (e *PageReadError) Is(target error) bool { return target == ErrUnreadablePage }
+
+func (e *PageReadError) Unwrap() error { return e.Cause }
 
 // ParagraphStyle is the style of a typed paragraph, as the page format
 // numbers it.
@@ -75,4 +102,7 @@ type Page struct {
 	Paragraphs []Paragraph
 	Highlights []Highlight
 	Stats      PageStats
+	// Missing means the page order lists this page but there is no .rm file.
+	Missing    bool
+	Unreadable *PageReadError
 }

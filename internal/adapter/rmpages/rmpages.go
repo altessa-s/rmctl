@@ -53,7 +53,7 @@ func New(log *slog.Logger) Pages {
 func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	page, err := rmlines.Parse(data)
 	if err != nil {
-		return domain.Page{}, mapErr(err)
+		return domain.Page{}, readError(err)
 	}
 	out := domain.Page{
 		Stats: domain.PageStats{
@@ -70,7 +70,7 @@ func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	}
 	marks, err := rmlines.HighlighterItems(data)
 	if err != nil {
-		return domain.Page{}, mapErr(err)
+		return domain.Page{}, readError(err)
 	}
 	out.Stats.Marks = len(marks)
 	for _, s := range page.Strokes {
@@ -196,11 +196,24 @@ func draftStyle(s domain.ParagraphStyle) (uint8, bool) {
 	}
 }
 
+// Only format errors can be skipped. A failed allocation still stops the read.
+func readError(err error) error {
+	switch {
+	case errors.Is(err, rmlines.ErrUnsupportedVersion), errors.Is(err, rmlines.ErrUnsupportedBlockVersion):
+		return fmt.Errorf("%w: %w", domain.ErrPageVersion, err)
+	case errors.Is(err, rmlines.ErrUnexpectedEOF), errors.Is(err, rmlines.ErrUnsupportedFormat),
+		errors.Is(err, rmlines.ErrMalformedPage), errors.Is(err, rmlines.ErrIncompletePage):
+		return mapErr(err)
+	default:
+		return err
+	}
+}
+
 // mapErr names a page the format cannot read as a malformed file, keeping
 // the library's error in the chain.
 func mapErr(err error) error {
 	if rmErr, ok := errors.AsType[*rmlines.Error](err); ok {
-		return fmt.Errorf("%w: %w", domain.MalformedFile("page", rmErr.Error()), err)
+		return &domain.MalformedFileError{File: "page", Reason: rmErr.Error(), Cause: err}
 	}
 	return err
 }
