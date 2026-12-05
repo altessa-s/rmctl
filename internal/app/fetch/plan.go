@@ -6,7 +6,6 @@ package fetch
 
 import (
 	"path/filepath"
-	"strings"
 
 	"github.com/altessa-s/rmctl/internal/domain"
 )
@@ -45,7 +44,7 @@ func Plan(tree *domain.Tree, top domain.ItemID, dir string) MirrorPlan {
 				exts[i] = f.Extension()
 				names[i] = FileName(it.Name, exts[i])
 			}
-			count[strings.ToLower(names[i])]++
+			count[NameKey(names[i])]++
 		}
 		for i, it := range children {
 			if seen[it.ID] {
@@ -57,8 +56,9 @@ func Plan(tree *domain.Tree, top domain.ItemID, dir string) MirrorPlan {
 				p.Skipped++
 				continue
 			}
-			if count[strings.ToLower(name)] > 1 {
-				name = Disambiguated(name, it.ID, exts[i])
+			if count[NameKey(name)] > 1 {
+				name = AvailableName(name, it.ID, exts[i], func(key string) bool { return count[key] > 0 })
+				count[NameKey(name)]++
 			}
 			path := filepath.Join(local, name)
 			if it.Kind.IsFolder() {

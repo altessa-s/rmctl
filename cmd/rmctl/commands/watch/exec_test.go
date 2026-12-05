@@ -520,3 +520,21 @@ func TestChildEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestExecIgnoresScreenshareBurst(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{}
+	d := newTestDispatcher(r, execOptions{debounce: time.Hour}, io.Discard)
+	go d.work(t.Context())
+	for range 20 {
+		d.add(port.Event{Kind: port.EventService, Name: "ScreenshareMessage"})
+	}
+	d.flush()
+	d.add(library("DocAdded"))
+	d.close()
+	<-d.done
+	runs := r.runs()
+	if len(runs) != 1 || runs[0].env["RMCTL_EVENT"] != "DocAdded" || runs[0].env["RMCTL_COUNT"] != "1" {
+		t.Fatalf("want one DocAdded run, got %+v", runs)
+	}
+}

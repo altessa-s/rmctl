@@ -188,3 +188,33 @@ func TestFillReportsADirectoryItCannotMake(t *testing.T) {
 		t.Fatal("a fill with nowhere to go succeeded")
 	}
 }
+
+func TestProducerPanicClosesStagedFile(t *testing.T) {
+	t.Parallel()
+	c := blobcache.New(t.TempDir(), 0, clock.Real(), nil)
+	key := hashOf([]byte("blob"))
+	for _, method := range []string{"Fill", "Preview"} {
+		t.Run(method, func(t *testing.T) {
+			var staged io.Writer
+			produce := func(w io.Writer) error {
+				staged = w
+				panic(errWrite)
+			}
+			func() {
+				defer func() {
+					if got := recover(); got != errWrite {
+						t.Fatalf("producer panic: got %v", got)
+					}
+				}()
+				if method == "Fill" {
+					_ = c.Fill(key, produce)
+				} else {
+					_, _, _ = c.Preview(t.Context(), key, "book.pdf", produce)
+				}
+			}()
+			if _, err := staged.Write([]byte("x")); !errors.Is(err, os.ErrClosed) {
+				t.Fatalf("write after producer panic: %v", err)
+			}
+		})
+	}
+}

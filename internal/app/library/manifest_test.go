@@ -24,6 +24,10 @@ func TestReadManifest(t *testing.T) {
 	if !found || err != nil || m.Profile != "p" {
 		t.Fatalf("%+v %v %v", m, found, err)
 	}
+	oversized := porttest.SizedFiles{LocalFiles: files, Size: 1 << 30}
+	if _, _, err = library.ReadManifest(oversized, "bk"); !errors.Is(err, domain.ErrBackupManifest) {
+		t.Fatalf("oversized manifest accepted: %v", err)
+	}
 	files.Write("bad/manifest.json", []byte("{"))
 	if _, _, err = library.ReadManifest(files, "bad"); !errors.Is(err, domain.ErrBackupManifest) {
 		t.Fatalf("%v", err)

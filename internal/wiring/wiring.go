@@ -137,7 +137,7 @@ type Services struct {
 	Offline bool
 	// Config is the configuration the services were built from.
 	Config config.Config
-	// Close releases the transport. It is safe to call more than once.
+	// Close releases the renderer and the transport. It is safe to call more than once.
 	Close func() error
 }
 
@@ -195,7 +195,8 @@ func Build(opts Options) (Services, error) {
 	docs := rmdocs.New()
 	reader := pages.NewReader(lib, rm)
 	newIDs := ids.New()
-	rendering := render.New(lib, st.blobs, files, docs, docs, renderer.New())
+	drawing := renderer.New()
+	rendering := render.New(lib, st.blobs, files, docs, docs, drawing)
 	writer := write.New(lib, st.docs, st.blobs, files, pdf.New(), docs, newIDs, clk)
 	fetcher := fetch.New(lib, st.blobs, files, docs, clk)
 	engine := mirror.NewEngine(mirror.Deps{
@@ -228,7 +229,7 @@ func Build(opts Options) (Services, error) {
 		Cache:   st.admin,
 		Offline: st.offline,
 		Config:  cfg,
-		Close:   client.Close,
+		Close:   func() error { return errors.Join(drawing.Close(), client.Close()) },
 	}, nil
 }
 

@@ -353,3 +353,14 @@ func (p PDF) Pages(path string) (int, error) {
 	}
 	return n, nil
 }
+
+// SizedFiles reports size independently of the bytes its underlying files serve.
+// This lets tests exercise large-file limits without allocating a large fixture.
+type SizedFiles struct {
+	port.LocalFiles
+	Size int64
+}
+
+func (f SizedFiles) Stat(string) (int64, bool, bool, error) {
+	return f.Size, false, true, nil
+}

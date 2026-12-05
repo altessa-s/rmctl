@@ -26,6 +26,9 @@ var _ port.Renderer = (*Renderer)(nil)
 // New returns the stub.
 func New() *Renderer { return &Renderer{} }
 
+// Close releases the renderer. The stub owns no resources.
+func (*Renderer) Close() error { return nil }
+
 // Available implements port.Renderer.
 func (*Renderer) Available() error { return errNoRender }
 

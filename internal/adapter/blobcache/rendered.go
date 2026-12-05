@@ -59,7 +59,7 @@ func (c *Cache) Preview(ctx context.Context, key, name string, draw func(w io.Wr
 		return "", false, err
 	}
 	counter := &counting{w: f}
-	if err = errors.Join(draw(counter), f.Close()); err != nil {
+	if err = writeStaged(f, func() error { return draw(counter) }); err != nil {
 		return "", false, err
 	}
 	c.mu.Lock()

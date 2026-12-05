@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"io/fs"
 	"math"
 	"sync"
 
@@ -31,18 +32,31 @@ import (
 const MaxPDFBytes = min(8<<30, math.MaxInt)
 
 // Renderer implements port.Renderer on rmrender-go. The bundled fonts are
-// loaded on the first drawing and kept for the life of the process.
+// loaded on the first drawing and released when the profile closes.
 type Renderer struct {
-	fonts func() (*rmrender.Fonts, error)
+	once    sync.Once
+	fontSet *rmrender.Fonts
+	fontErr error
 }
 
 var _ port.Renderer = (*Renderer)(nil)
 
 // New returns the renderer.
-func New() *Renderer {
-	return &Renderer{fonts: sync.OnceValues(func() (*rmrender.Fonts, error) {
-		return rmrender.NewFonts(fonts.FS)
-	})}
+func New() *Renderer { return &Renderer{} }
+
+func (r *Renderer) fonts() (*rmrender.Fonts, error) {
+	r.once.Do(func() { r.fontSet, r.fontErr = rmrender.NewFonts(fonts.FS) })
+	return r.fontSet, r.fontErr
+}
+
+// Close releases the native fonts. Closing before the first drawing must
+// also prevent a later drawing from loading fonts into a closed profile.
+func (r *Renderer) Close() error {
+	r.once.Do(func() { r.fontErr = fs.ErrClosed })
+	if r.fontSet != nil {
+		return r.fontSet.Close()
+	}
+	return nil
 }
 
 // Available implements port.Renderer: this build draws.

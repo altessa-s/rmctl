@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/altessa-s/rmctl/internal/app/fetch"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
 )
@@ -232,7 +233,7 @@ func (p *planner) newFiles() {
 		if p.claimedCloud[id] || ext == "" {
 			continue
 		}
-		key := foldName(c.localPath(ext))
+		key := fetch.NameKey(c.localPath(ext))
 		if _, taken := byPath[key]; !taken {
 			byPath[key] = id
 		}
@@ -250,7 +251,7 @@ func (p *planner) newFiles() {
 			p.add(step{kind: stepSkip, path: rel, detail: "cannot be read: " + err.Error()})
 			continue
 		}
-		if id, ok := byPath[foldName(rel)]; ok && !p.claimedCloud[id] {
+		if id, ok := byPath[fetch.NameKey(rel)]; ok && !p.claimedCloud[id] {
 			p.claimedCloud[id] = true
 			p.add(step{kind: stepAdopt, id: id, path: rel, file: f, doc: p.snap.docs[id]})
 			continue

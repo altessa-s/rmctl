@@ -65,7 +65,7 @@ func (p cPage) deleted() bool {
 }
 
 func orderCPages(pages []cPage) []string {
-	live := slices.DeleteFunc(slices.Clone(pages), func(p cPage) bool { return p.ID == "" || p.deleted() })
+	live := slices.DeleteFunc(pages, func(p cPage) bool { return p.ID == "" || p.deleted() })
 	// The idx keys sort as strings; two pages of one key keep the file's order.
 	slices.SortStableFunc(live, func(a, b cPage) int { return cmp.Compare(a.Idx.Value, b.Idx.Value) })
 	ids := make([]string, len(live))

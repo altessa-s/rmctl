@@ -5,7 +5,6 @@
 package outdir
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"io"
@@ -15,6 +14,8 @@ import (
 
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
+
+	coreio "github.com/altessa-s/go-atlas-core/io"
 )
 
 // recordVersion is the layout of a record; another is no record.
@@ -66,7 +67,7 @@ func Key(dir, path string) string {
 // cannot be read or decoded, so every document is written.
 func Read(files port.LocalFiles, dir, name string) map[string]Entry {
 	path := filepath.Join(dir, name)
-	if _, isDir, exists, err := files.Stat(path); err != nil || !exists || isDir {
+	if size, isDir, exists, err := files.Stat(path); err != nil || !exists || isDir || size > maxRecord {
 		return map[string]Entry{}
 	}
 	r, err := files.Open(path)
@@ -74,12 +75,12 @@ func Read(files port.LocalFiles, dir, name string) map[string]Entry {
 		return map[string]Entry{}
 	}
 	defer func() { _ = r.Close() }()
-	var buf bytes.Buffer
-	if _, err = io.Copy(&buf, io.LimitReader(r, maxRecord)); err != nil {
+	data, err := coreio.ReadAllLimited(r, maxRecord)
+	if err != nil {
 		return map[string]Entry{}
 	}
 	var m record
-	if err = json.Unmarshal(buf.Bytes(), &m); err != nil || m.Version != recordVersion || m.Documents == nil {
+	if err = json.Unmarshal(data, &m); err != nil || m.Version != recordVersion || m.Documents == nil {
 		return map[string]Entry{}
 	}
 	return m.Documents

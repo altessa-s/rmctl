@@ -249,7 +249,7 @@ func (p printer) print(e port.Event) {
 		// most interesting thing this channel delivers: print it whole.
 		p.frame("unreadable frame", e.Frame)
 		return
-	case port.EventLibrary:
+	case port.EventLibrary, port.EventService:
 		if p.raw {
 			p.frame(e.Name, e.Frame)
 			return

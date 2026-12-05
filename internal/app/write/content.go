@@ -132,7 +132,7 @@ func (s *Service) relay(ctx context.Context, doc domain.Item, up upload, names *
 	}
 	layout := domain.PlanRelayout(before, up.pages, names.name)
 	plan := port.ContentPlan{
-		Document: doc, OldPages: len(before), NewPages: len(layout.Pages()),
+		Document: doc, OldPages: len(before), NewPages: len(layout.Kept) + len(layout.Appended),
 		OldOriginal: domain.ContentOriginalPages(content), NewOriginal: up.pages,
 		Kept: len(layout.Kept), Appended: len(layout.Appended), Dropped: len(layout.Dropped),
 	}
@@ -140,15 +140,22 @@ func (s *Service) relay(ctx context.Context, doc domain.Item, up upload, names *
 	for i, p := range before {
 		number[p.ID] = i + 1
 	}
+	annotations := map[string]int{}
+	for _, f := range doc.Files {
+		if id, marked, _ := f.PageID(doc.ID); marked {
+			annotations[id]++
+		}
+	}
+
 	plan.IDMap = layout.Renamed()
 	for _, p := range layout.Kept {
-		if _, notes := domain.PageFiles(doc.ID, p.From, doc.Files); len(notes) > 0 {
+		if annotations[p.From] > 0 {
 			plan.Annotated++
 		}
 	}
 	for _, p := range layout.Dropped {
-		if _, notes := domain.PageFiles(doc.ID, p.ID, doc.Files); len(notes) > 0 {
-			plan.Lost = append(plan.Lost, port.AnnotatedPage{Number: number[p.ID], ID: p.ID, Files: len(notes)})
+		if n := annotations[p.ID]; n > 0 {
+			plan.Lost = append(plan.Lost, port.AnnotatedPage{Number: number[p.ID], ID: p.ID, Files: n})
 		}
 	}
 	return relaid{before: before, layout: layout, content: content, plan: plan}, nil
@@ -208,18 +215,16 @@ func (s *Service) relaidFiles(ctx context.Context, cur domain.Item, original dom
 	}
 	gone := map[string]bool{}
 	for _, p := range r.layout.Dropped {
-		all, _ := domain.PageFiles(cur.ID, p.ID, cur.Files)
-		for _, f := range all {
-			gone[f.Name] = true
-		}
+		gone[p.ID] = true
 	}
 	// A kept page's files are filed under its new identifier: the same
 	// blobs, so nothing is uploaded again; only the index names them anew.
 	renamed := r.layout.Renamed()
 	files := []domain.File{original}
 	for _, f := range cur.Files {
+		page, _, owned := f.PageID(cur.ID)
 		switch {
-		case gone[f.Name], domain.IsThumbnail(cur.ID, f):
+		case owned && gone[page], domain.IsThumbnail(cur.ID, f):
 		case f.Name == id+".pdf", f.Name == id+".content", f.Name == id+".metadata", f.Name == id+".pagedata":
 		default:
 			f, _ = domain.RenamedPageFile(cur.ID, f, renamed)

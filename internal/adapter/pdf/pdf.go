@@ -31,14 +31,14 @@ func New() Inspector { return Inspector{} }
 func (Inspector) Pages(path string) (int, error) {
 	f, err := files.OpenRegular(path)
 	if err != nil {
-		return 0, fmt.Errorf("%w: %v", domain.ErrUnsupportedFile, err)
+		return 0, fmt.Errorf("%w: %w", domain.ErrUnsupportedFile, err)
 	}
 	defer func() { _ = f.Close() }()
 	// The stateless configuration never touches the file system: pdfcpu's
 	// default one creates a configuration directory under the user's home.
 	n, err := api.PageCount(context.Background(), f, model.NewStatelessConfiguration())
 	if err != nil {
-		return 0, fmt.Errorf("%w: the PDF cannot be opened (it may be locked): %v", domain.ErrUnsupportedFile, err)
+		return 0, fmt.Errorf("%w: the PDF cannot be opened (it may be locked): %w", domain.ErrUnsupportedFile, err)
 	}
 	if n <= 0 {
 		return 0, fmt.Errorf("%w: the PDF has no pages", domain.ErrUnsupportedFile)

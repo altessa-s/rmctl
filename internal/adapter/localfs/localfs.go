@@ -46,7 +46,7 @@ func (FS) Produce(ctx context.Context, path string, write func(w io.Writer) erro
 	// Name the missing directory rather than the staging file inside it.
 	switch info, statErr := os.Stat(dir); {
 	case errors.Is(statErr, fs.ErrNotExist):
-		return fmt.Errorf("create %s: no directory %s", path, dir)
+		return fmt.Errorf("create %s: no directory %s: %w", path, dir, statErr)
 	case statErr == nil && !info.IsDir():
 		return fmt.Errorf("create %s: %s is not a directory", path, dir)
 	}
@@ -211,10 +211,17 @@ func (p TempPreviews) Preview(ctx context.Context, _, name string, draw func(w i
 	if err != nil {
 		return "", false, fmt.Errorf("create a directory for the drawing: %w", err)
 	}
+	// A viewer needs the directory only once drawing has completed.
+	keep := false
+	defer func() {
+		if !keep {
+			_ = os.RemoveAll(dir)
+		}
+	}()
 	path := filepath.Join(dir, name)
 	if err = p.files.Produce(ctx, path, draw); err != nil {
-		_ = os.RemoveAll(dir)
 		return "", false, err
 	}
+	keep = true
 	return path, true, nil
 }

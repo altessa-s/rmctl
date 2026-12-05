@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/altessa-s/rmcloud-go"
 
@@ -271,7 +272,12 @@ func event(n rmcloud.Notification) port.Event {
 	case rmcloud.NotificationUnreadable:
 		ev.Kind = port.EventUnreadable
 	default:
+		// An unfamiliar name may describe a library change the mirror needs.
 		ev.Kind = port.EventLibrary
+		if strings.HasPrefix(n.Name, "Screenshare") || strings.HasPrefix(n.Name, "Passcode") ||
+			n.Name == "IntegrationsUpdated" || n.Name == "SearchIndexUpdated" {
+			ev.Kind = port.EventService
+		}
 	}
 	return ev
 }
