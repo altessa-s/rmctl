@@ -143,6 +143,7 @@ func TestStyleNames(t *testing.T) {
 	for style, want := range map[domain.ParagraphStyle]string{
 		domain.StylePlain: "plain", domain.StyleHeading: "heading", domain.StyleBold: "bold", domain.StyleBullet: "bullet",
 		domain.StyleBulletNested: "bullet-nested", domain.StyleCheckbox: "checkbox", domain.StyleCheckboxDone: "checkbox-done",
+		domain.StyleCheckboxNested: "checkbox-nested", domain.StyleCheckboxDoneNested: "checkbox-done-nested",
 		domain.StyleNumbered: "numbered", domain.StyleNumberedNested: "numbered-nested", domain.ParagraphStyle(0): "plain",
 	} {
 		if got := StyleName(style); got != want {

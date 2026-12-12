@@ -18,11 +18,13 @@
         },
         {
           "text": "first point",
-          "style": "bullet"
+          "style": "bullet",
+          "level": 1
         },
         {
           "text": "detail",
-          "style": "bullet-nested"
+          "style": "bullet-nested",
+          "level": 2
         },
         {
           "text": "",
@@ -30,27 +32,33 @@
         },
         {
           "text": "one",
-          "style": "numbered"
+          "style": "numbered",
+          "level": 1
         },
         {
           "text": "two",
-          "style": "numbered"
+          "style": "numbered",
+          "level": 1
         },
         {
           "text": "sub",
-          "style": "numbered-nested"
+          "style": "numbered-nested",
+          "level": 2
         },
         {
           "text": "three",
-          "style": "numbered"
+          "style": "numbered",
+          "level": 1
         },
         {
           "text": "open",
-          "style": "checkbox"
+          "style": "checkbox",
+          "level": 1
         },
         {
           "text": "done",
-          "style": "checkbox-done"
+          "style": "checkbox-done",
+          "level": 1
         },
         {
           "text": "Plain prose.",
@@ -64,7 +72,8 @@
       "paragraphs": [
         {
           "text": "again",
-          "style": "numbered"
+          "style": "numbered",
+          "level": 1
         },
         {
           "text": "odd",

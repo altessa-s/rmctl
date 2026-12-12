@@ -235,6 +235,10 @@ func StyleName(s domain.ParagraphStyle) string {
 		return "checkbox"
 	case domain.StyleCheckboxDone:
 		return "checkbox-done"
+	case domain.StyleCheckboxNested:
+		return "checkbox-nested"
+	case domain.StyleCheckboxDoneNested:
+		return "checkbox-done-nested"
 	case domain.StyleNumbered:
 		return "numbered"
 	case domain.StyleNumberedNested:
@@ -322,6 +326,9 @@ func colorOr(c string) string {
 type paragraphView struct {
 	Text  string `json:"text"`
 	Style string `json:"style"`
+	// Level is how deep a list item is nested, from 1; other paragraphs
+	// have none.
+	Level int `json:"level,omitzero"`
 }
 
 type textPageView struct {
@@ -351,7 +358,11 @@ func textView(doc port.DocumentText) textDocView {
 	for _, p := range doc.Pages {
 		pv := textPageView{Number: p.Number, ID: p.ID, Paragraphs: []paragraphView{}}
 		for _, para := range p.Paragraphs {
-			pv.Paragraphs = append(pv.Paragraphs, paragraphView{Text: para.Text, Style: StyleName(para.Style)})
+			view := paragraphView{Text: para.Text, Style: StyleName(para.Style)}
+			if para.Style.IsListItem() {
+				view.Level = para.Depth()
+			}
+			pv.Paragraphs = append(pv.Paragraphs, view)
 		}
 		v.Pages = append(v.Pages, pv)
 	}

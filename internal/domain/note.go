@@ -34,60 +34,109 @@ func HighlightText(h Highlight) string {
 	return h.Text
 }
 
-// isListItem reports a paragraph that markdown writes as a list line, which
+// IsListItem reports a paragraph that markdown writes as a list line, which
 // must not be cut from its neighbors by a blank line.
-func isListItem(s ParagraphStyle) bool {
+func (s ParagraphStyle) IsListItem() bool {
 	switch s {
-	case StyleBullet, StyleBulletNested, StyleCheckbox, StyleCheckboxDone, StyleNumbered, StyleNumberedNested:
+	case StyleBullet, StyleBulletNested, StyleCheckbox, StyleCheckboxDone, StyleCheckboxNested,
+		StyleCheckboxDoneNested, StyleNumbered, StyleNumberedNested:
 		return true
 	default:
 		return false
 	}
 }
 
+// isNumbered reports an item of a numbered list, at any depth.
+func isNumbered(s ParagraphStyle) bool {
+	return s == StyleNumbered || s == StyleNumberedNested
+}
+
 // PageMarkdown is the typed text of a page as markdown, each paragraph in
 // the markdown of its style, a heading after heading ("#", or deeper in a
-// document that has headings of its own). A numbered list counts from 1
-// again after anything that is not a numbered line. A page with no text
-// is "".
+// document that has headings of its own). A list item is indented to the
+// text of the item it hangs from, so it stays inside it whatever the two
+// lists are; an item deeper than one level below the last is taken one
+// level down. A numbered list counts from 1 again after anything that is
+// not a list line, and after a line of another list at its depth or above
+// it; a line nested below it does not end it. A page with no text is "".
 func PageMarkdown(p Page, heading string) string {
 	var b strings.Builder
-	number, nested := 0, 0
+	// counts[d] is the number of the last numbered line at depth d+1, and 0
+	// when the list there is not numbered; columns[d] is where the text of
+	// the last item at depth d+1 starts.
+	var counts, columns []int
 	prevList, written := false, false
 	for _, para := range p.Paragraphs {
 		if strings.TrimSpace(para.Text) == "" {
 			// An empty paragraph only parts what is around it.
-			number, nested, prevList = 0, 0, false
+			counts, columns, prevList = counts[:0], columns[:0], false
 			continue
 		}
-		list := isListItem(para.Style)
+		list := para.Style.IsListItem()
 		if written && (!list || !prevList) {
 			b.WriteByte('\n')
 		}
 		written = true
-		// A nested line does not end the numbered list it hangs from.
-		if para.Style != StyleNumbered && para.Style != StyleNumberedNested {
-			number = 0
-		}
-		if para.Style != StyleNumberedNested {
-			nested = 0
-		}
-		switch para.Style {
-		case StyleNumbered:
-			number++
-		case StyleNumberedNested:
-			nested++
-		default:
-		}
-		writeMarkdownLine(&b, para, heading, number, nested)
-		b.WriteByte('\n')
 		prevList = list
+		if !list {
+			counts, columns = counts[:0], columns[:0]
+			writeMarkdownLine(&b, para, heading)
+			b.WriteByte('\n')
+			continue
+		}
+		depth := min(para.Depth(), len(columns)+1)
+		indent := 0
+		if depth > 1 {
+			indent = columns[depth-2]
+		}
+		for len(counts) < depth {
+			counts = append(counts, 0)
+		}
+		counts = counts[:depth]
+		marker := listMarker(para.Style, 0)
+		if isNumbered(para.Style) {
+			counts[depth-1]++
+			marker = listMarker(para.Style, counts[depth-1])
+		} else {
+			counts[depth-1] = 0
+		}
+		columns = append(columns[:depth-1], indent+len(marker))
+		b.WriteString(strings.Repeat(" ", indent))
+		b.WriteString(marker)
+		if !isNumbered(para.Style) {
+			b.WriteString(checkbox(para.Style))
+		}
+		b.WriteString(para.Text)
+		b.WriteByte('\n')
 	}
 	return b.String()
 }
 
-// writeMarkdownLine writes one paragraph in the markdown of its style.
-func writeMarkdownLine(b *strings.Builder, p Paragraph, heading string, number, nested int) {
+// listMarker is the marker of a list item: "- ", or its number and ". ".
+// The text of the item starts after it.
+func listMarker(s ParagraphStyle, number int) string {
+	if isNumbered(s) {
+		return strconv.Itoa(number) + ". "
+	}
+	return "- "
+}
+
+// checkbox is the box a checkbox item writes after its marker, as part of
+// its text, or "".
+func checkbox(s ParagraphStyle) string {
+	switch s {
+	case StyleCheckbox, StyleCheckboxNested:
+		return "[ ] "
+	case StyleCheckboxDone, StyleCheckboxDoneNested:
+		return "[x] "
+	default:
+		return ""
+	}
+}
+
+// writeMarkdownLine writes one paragraph that is not a list item in the
+// markdown of its style.
+func writeMarkdownLine(b *strings.Builder, p Paragraph, heading string) {
 	switch p.Style {
 	case StyleHeading:
 		b.WriteString(heading)
@@ -97,21 +146,6 @@ func writeMarkdownLine(b *strings.Builder, p Paragraph, heading string, number, 
 		b.WriteString(strings.TrimSpace(p.Text))
 		b.WriteString("**")
 		return
-	case StyleBullet:
-		b.WriteString("- ")
-	case StyleBulletNested:
-		b.WriteString("  - ")
-	case StyleCheckbox:
-		b.WriteString("- [ ] ")
-	case StyleCheckboxDone:
-		b.WriteString("- [x] ")
-	case StyleNumbered:
-		b.WriteString(strconv.Itoa(number))
-		b.WriteString(". ")
-	case StyleNumberedNested:
-		b.WriteString("   ")
-		b.WriteString(strconv.Itoa(nested))
-		b.WriteString(". ")
 	default:
 	}
 	b.WriteString(p.Text)
