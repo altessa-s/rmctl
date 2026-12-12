@@ -192,6 +192,34 @@ func TestPageMarkdown(t *testing.T) {
 	if got := domain.PageMarkdown(domain.Page{Paragraphs: tenth}, "#"); !strings.HasSuffix(got, "9. x\n10. x\n    1. y\n") {
 		t.Fatalf("the item under the tenth: %q", got)
 	}
+	// Items that skip a level hang from the nearest shallower item and stay
+	// siblings of each other; a list may start below the first level; blanks
+	// before an item's text do not move where it starts.
+	for _, c := range []struct {
+		name  string
+		items []domain.Paragraph
+		want  string
+	}{
+		{"skipped level", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item("b", domain.StyleNumberedNested, 3),
+			item("c", domain.StyleNumberedNested, 3), item("d", domain.StyleNumberedNested, 3),
+		}, "1. a\n   1. b\n   2. c\n   3. d\n"},
+		{"back from a skip", []domain.Paragraph{
+			item("a", domain.StyleBullet, 1), item("b", domain.StyleBulletNested, 3),
+			item("c", domain.StyleBulletNested, 2), item("d", domain.StyleBulletNested, 3),
+		}, "- a\n  - b\n  - c\n    - d\n"},
+		{"starts deep", []domain.Paragraph{
+			item("a", domain.StyleNumberedNested, 2), item("b", domain.StyleNumberedNested, 2),
+			item("c", domain.StyleBulletNested, 3),
+		}, "1. a\n2. b\n   - c\n"},
+		{"leading blanks", []domain.Paragraph{
+			item(" \ta", domain.StyleBullet, 1), item("  b", domain.StyleBulletNested, 2),
+		}, "- a\n  - b\n"},
+	} {
+		if got := domain.PageMarkdown(domain.Page{Paragraphs: c.items}, "#"); got != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)
+		}
+	}
 	if got := domain.HighlightText(domain.Highlight{Text: "x"}); got != domain.NoText {
 		t.Fatal(got)
 	}

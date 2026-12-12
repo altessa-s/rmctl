@@ -53,23 +53,26 @@ func isNumbered(s ParagraphStyle) bool {
 
 // PageMarkdown is the typed text of a page as markdown, each paragraph in
 // the markdown of its style, a heading after heading ("#", or deeper in a
-// document that has headings of its own). A list item is indented to the
-// text of the item it hangs from, so it stays inside it whatever the two
-// lists are; an item deeper than one level below the last is taken one
-// level down. A numbered list counts from 1 again after anything that is
-// not a list line, and after a line of another list at its depth or above
-// it; a line nested below it does not end it. A page with no text is "".
+// document that has headings of its own). A list item hangs from the
+// nearest item above it of a shallower level and is indented to that item's
+// text, so it stays inside it whatever the two lists are; an item with no
+// such item above it starts at the margin. A numbered item counts on from
+// the item before it at the same level when that one is numbered too, and
+// from 1 otherwise: after anything that is not a list line, after a line of
+// another list at its level, or as the first item below its parent. That
+// numbers the page's own lists; a renderer may join two numbered runs that
+// end up at one indent, levels 1, 3, 2 for one, and count on across them. A
+// page with no text is "".
 func PageMarkdown(p Page, heading string) string {
 	var b strings.Builder
-	// counts[d] is the number of the last numbered line at depth d+1, and 0
-	// when the list there is not numbered; columns[d] is where the text of
-	// the last item at depth d+1 starts.
-	var counts, columns []int
+	// open holds the items the next one may hang from or follow, shallowest
+	// first.
+	var open []openItem
 	prevList, written := false, false
 	for _, para := range p.Paragraphs {
 		if strings.TrimSpace(para.Text) == "" {
 			// An empty paragraph only parts what is around it.
-			counts, columns, prevList = counts[:0], columns[:0], false
+			open, prevList = open[:0], false
 			continue
 		}
 		list := para.Style.IsListItem()
@@ -79,37 +82,51 @@ func PageMarkdown(p Page, heading string) string {
 		written = true
 		prevList = list
 		if !list {
-			counts, columns = counts[:0], columns[:0]
+			open = open[:0]
 			writeMarkdownLine(&b, para, heading)
 			b.WriteByte('\n')
 			continue
 		}
-		depth := min(para.Depth(), len(columns)+1)
-		indent := 0
-		if depth > 1 {
-			indent = columns[depth-2]
+		level := para.Depth()
+		for len(open) > 0 && open[len(open)-1].level > level {
+			open = open[:len(open)-1]
 		}
-		for len(counts) < depth {
-			counts = append(counts, 0)
-		}
-		counts = counts[:depth]
-		marker := listMarker(para.Style, 0)
-		if isNumbered(para.Style) {
-			counts[depth-1]++
-			marker = listMarker(para.Style, counts[depth-1])
+		item := openItem{level: level}
+		if n := len(open); n > 0 && open[n-1].level == level {
+			// The item before it at the same level: a sibling.
+			previous := open[n-1]
+			open = open[:n-1]
+			item.indent = previous.indent
+			if isNumbered(para.Style) {
+				item.number = previous.number + 1
+			}
 		} else {
-			counts[depth-1] = 0
+			if n > 0 {
+				item.indent = open[n-1].column
+			}
+			if isNumbered(para.Style) {
+				item.number = 1
+			}
 		}
-		columns = append(columns[:depth-1], indent+len(marker))
-		b.WriteString(strings.Repeat(" ", indent))
+		marker := listMarker(para.Style, item.number)
+		item.column = item.indent + len(marker)
+		open = append(open, item)
+		b.WriteString(strings.Repeat(" ", item.indent))
 		b.WriteString(marker)
-		if !isNumbered(para.Style) {
-			b.WriteString(checkbox(para.Style))
-		}
-		b.WriteString(para.Text)
+		b.WriteString(checkbox(para.Style))
+		// Leading blanks would move where the item's text starts, and with
+		// it which items hang from it.
+		b.WriteString(strings.TrimLeft(para.Text, " \t"))
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// openItem is a list item that a later one may hang from or follow: its
+// level on the page, the column its marker starts at, the column its text
+// starts at, and its number, or 0 when it is not numbered.
+type openItem struct {
+	level, indent, column, number int
 }
 
 // listMarker is the marker of a list item: "- ", or its number and ". ".
