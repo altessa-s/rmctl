@@ -53,12 +53,21 @@ func New(client *rmcloud.Client) *Cloud {
 }
 
 // Root reads the root and its index. A library with no root yet is an empty
-// root at generation 0.
+// root at generation 0; so is a root that names no index, which is how
+// rmfakecloud answers for an account that has never synced, with the
+// generation it gave.
 func (c *Cloud) Root(ctx context.Context) (port.RootState, error) {
-	root, index, err := c.client.RootIndex(ctx)
+	root, err := c.client.Root(ctx)
 	if errors.Is(err, rmcloud.ErrNoRootYet) {
 		return port.RootState{}, nil
 	}
+	if err != nil {
+		return port.RootState{}, mapErr(err)
+	}
+	if root.Hash == "" {
+		return port.RootState{Generation: root.Generation}, nil
+	}
+	index, err := c.client.Index(ctx, root.Hash, rootName)
 	if err != nil {
 		return port.RootState{}, mapErr(err)
 	}

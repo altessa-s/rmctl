@@ -179,6 +179,15 @@ func (c *Cloud) Root() (string, int64) {
 	return c.rootHash, c.generation
 }
 
+// Empty makes the double an account that has never synced, as rmfakecloud
+// keeps one: the root reads as an empty hash at generation 0, and the first
+// write is on top of generation 0.
+func (c *Cloud) Empty() {
+	c.mu.Lock()
+	c.rootHash, c.generation = "", 0
+	c.mu.Unlock()
+}
+
 // Advance moves the generation as another device's write would, so the
 // next write based on the old generation meets a conflict.
 func (c *Cloud) Advance() {

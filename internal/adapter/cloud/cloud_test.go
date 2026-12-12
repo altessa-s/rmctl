@@ -155,6 +155,38 @@ func TestNoRootYetIsAnEmptyLibrary(t *testing.T) {
 	}
 }
 
+// An account that has never synced, as rmfakecloud keeps one: its root is an
+// empty hash at generation 0, and the first import lands on top of it as
+// the one record of the library.
+func TestFirstImportIntoAnEmptyAccount(t *testing.T) {
+	t.Parallel()
+	double, c := registered(t)
+	double.Empty()
+	ctx := t.Context()
+	base, err := c.Root(ctx)
+	if err != nil || base.Hash != "" || base.Generation != 0 || len(base.Records) != 0 {
+		t.Fatalf("%+v %v", base, err)
+	}
+	if hash, gen, err := c.Pointer(ctx); err != nil || hash != "" || gen != 0 {
+		t.Fatalf("pointer: %q %d %v", hash, gen, err)
+	}
+	meta, err := c.Upload(ctx, "f-1.metadata", []byte(`{"visibleName":"First","type":"CollectionType","parent":""}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := c.PutIndex(ctx, "f-1", []domain.File{meta})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.CommitRoot(ctx, base, []domain.Record{rec}); err != nil {
+		t.Fatal(err)
+	}
+	again, err := c.Root(ctx)
+	if err != nil || again.Generation != 1 || len(again.Records) != 1 || again.Records[0] != rec {
+		t.Fatalf("%+v %v", again, err)
+	}
+}
+
 func TestFailuresPassThrough(t *testing.T) {
 	t.Parallel()
 	double, c := registered(t)
