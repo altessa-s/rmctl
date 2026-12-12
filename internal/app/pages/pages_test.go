@@ -175,6 +175,56 @@ func TestPagesWithoutOrder(t *testing.T) {
 	}
 }
 
+// The .content decides which .rm files are pages: one it does not list is
+// not a page, and a notebook whose pages were all deleted has none, not the
+// .rm files they left behind.
+func TestPagesFollowTheContent(t *testing.T) {
+	t.Parallel()
+	const (
+		oneLive = `{"formatVersion":2,"cPages":{"pages":[` +
+			`{"id":"p1","idx":{"timestamp":"1:2","value":"ba"}},` +
+			`{"id":"p2","idx":{"timestamp":"1:2","value":"bb"},"deleted":{"timestamp":"1:3","value":1}}]}}`
+		allDeleted = `{"formatVersion":2,"cPages":{"pages":[` +
+			`{"id":"p1","idx":{"timestamp":"1:2","value":"ba"},"deleted":{"timestamp":"1:3","value":1}},` +
+			`{"id":"p2","idx":{"timestamp":"1:2","value":"bb"},"deleted":{"timestamp":"1:3","value":1}}]}}`
+	)
+	for content, want := range map[string][]string{oneLive: {"p1"}, allDeleted: nil} {
+		c := porttest.NewCloud()
+		rec := c.Record(porttest.Doc{ID: "n8", Name: "Pruned", Pages: [][]byte{
+			porttest.PageBytes(para("kept"), nil, 0), porttest.PageBytes(para("gone"), nil, 0),
+		}})
+		files, err := c.Files(t.Context(), rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, f := range files {
+			if f.Name == "n8.content" {
+				files[i] = c.Put("n8.content", []byte(content))
+			}
+		}
+		files = append(files, c.Put("n8/stray.rm", porttest.PageBytes(para("stray"), nil, 0)))
+		rec, err = c.PutIndex(t.Context(), "n8", files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.SetRoot([]domain.Record{rec})
+		p := porttest.NewPages()
+		lib := library.New(c, c, c)
+		svc := pages.New(lib, pages.NewReader(lib, p), p, p, c, c, porttest.NewMemFiles(), porttest.NewIDs("x"), porttest.NewClock(porttest.Epoch))
+		got, err := svc.Pages(t.Context(), "n8", nil, port.UnreadableStrict)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, page := range got.Pages {
+			ids = append(ids, page.ID)
+		}
+		if !slices.Equal(ids, want) {
+			t.Errorf("pages %v, want %v", ids, want)
+		}
+	}
+}
+
 func TestPagesFailures(t *testing.T) {
 	t.Parallel()
 	for _, method := range []string{"Root", "Read"} {
@@ -272,6 +322,34 @@ func TestUnmarkSelectedPagesAndConflict(t *testing.T) {
 	got, _ := f.svc.Pages(t.Context(), "p1", nil, port.UnreadableStrict)
 	if len(got.Pages[0].Highlights) != 2 || len(got.Pages[2].Highlights) != 0 {
 		t.Fatalf("%+v", got.Pages)
+	}
+}
+
+// The tablet syncs a new stroke onto the page while unmark is writing it:
+// the root moved, so unmark reads the page again and erases on top of the
+// stroke, which survives.
+func TestUnmarkKeepsAStrokeSyncedMeanwhile(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, library3()...)
+	f.cloud.Conflicts = 1
+	f.cloud.OnConflict = func() {
+		paper := library3()[2]
+		paper.Pages[2] = porttest.PageBytes(nil, []domain.Highlight{{ID: "1:3", Text: "text 1:3", HasText: true}}, 1)
+		f.cloud.SetRoot(append(without(f.cloud.Records(), "p1"), f.cloud.Record(paper)))
+	}
+	report, err := f.svc.Unmark(t.Context(), "p1", []string{"3"})
+	if err != nil || report.Erased != 1 || report.Pages != 1 {
+		t.Fatalf("%+v %v", report, err)
+	}
+	got, err := f.svc.Pages(t.Context(), "p1", nil, port.UnreadableStrict)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := got.Pages[2]; len(page.Highlights) != 0 || page.Stats.Strokes != 1 {
+		t.Fatalf("page 3: %+v", page)
+	}
+	if len(got.Pages[0].Highlights) != 2 {
+		t.Fatalf("page 1: %+v", got.Pages[0])
 	}
 }
 

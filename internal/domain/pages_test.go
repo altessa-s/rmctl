@@ -379,3 +379,26 @@ func TestParseMarkdownRefusesEveryTable(t *testing.T) {
 		}
 	}
 }
+
+func TestPageListTellsListedFromNone(t *testing.T) {
+	t.Parallel()
+	for content, want := range map[string]struct {
+		n      int
+		listed bool
+	}{
+		`{}`:                               {0, false},
+		`{"pages":null}`:                   {0, false},
+		`{"pages":[]}`:                     {0, false},
+		`{"cPages":{"pages":[]}}`:          {0, false},
+		`{"pages":[""]}`:                   {0, false},
+		`{"cPages":{"pages":[{"id":""}]}}`: {0, false},
+		`{"pages":["a"]}`:                  {1, true},
+		`{"cPages":{"pages":[{"id":"a","deleted":{"value":1}}]}}`:            {0, true},
+		`{"cPages":{"pages":[{"id":"a"},{"id":"b","deleted":{"value":1}}]}}`: {1, true},
+	} {
+		ids, listed, err := domain.PageList([]byte(content))
+		if err != nil || len(ids) != want.n || listed != want.listed {
+			t.Errorf("%s: %v %t %v", content, ids, listed, err)
+		}
+	}
+}

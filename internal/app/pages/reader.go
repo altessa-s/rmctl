@@ -60,7 +60,8 @@ type slot struct {
 type Fetch func(ctx context.Context, f domain.File) ([]byte, error)
 
 // slots lists the pages of it, numbered from 1: the order of its .content,
-// or, when the .content names none, its .rm files in index order. selected
+// or, when the .content lists none, live or deleted, its .rm files in index
+// order. A .rm file the .content does not list is not a page. selected
 // keeps the pages of those numbers or identifiers; empty keeps all.
 func slots(ctx context.Context, it domain.Item, selected []string, fetch Fetch) ([]slot, error) {
 	ids, err := order(ctx, it, fetch)
@@ -85,11 +86,11 @@ func order(ctx context.Context, it domain.Item, fetch Fetch) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		ids, err := domain.PageOrder(data)
+		ids, listed, err := domain.PageList(data)
 		if err != nil {
 			return nil, err
 		}
-		if len(ids) > 0 {
+		if listed {
 			return ids, nil
 		}
 	}

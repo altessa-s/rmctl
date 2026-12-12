@@ -18,6 +18,15 @@ import (
 // is gone, a deleted record with a non-zero value. A .content without pages
 // has none.
 func PageOrder(content []byte) ([]string, error) {
+	ids, _, err := PageList(content)
+	return ids, err
+}
+
+// PageList is [PageOrder] and whether the .content lists pages at all:
+// listed is true when it names any page, live or deleted, so a document
+// whose pages were all deleted has none rather than whatever .rm files are
+// left.
+func PageList(content []byte) (ids []string, listed bool, err error) {
 	var c struct {
 		Pages  jsontext.Value `json:"pages"`
 		CPages *struct {
@@ -25,19 +34,20 @@ func PageOrder(content []byte) ([]string, error) {
 		} `json:"cPages"`
 	}
 	if err := json.Unmarshal(content, &c); err != nil {
-		return nil, MalformedFile("content", err.Error())
+		return nil, false, MalformedFile("content", err.Error())
 	}
 	if c.CPages != nil {
-		return orderCPages(c.CPages.Pages), nil
+		listed = slices.ContainsFunc(c.CPages.Pages, func(p cPage) bool { return p.ID != "" })
+		return orderCPages(c.CPages.Pages), listed, nil
 	}
 	if len(c.Pages) == 0 || c.Pages.Kind() == 'n' {
-		return nil, nil
+		return nil, false, nil
 	}
-	var ids []string
 	if err := json.Unmarshal(c.Pages, &ids); err != nil {
-		return nil, MalformedFile("content", "pages is not a list of identifiers")
+		return nil, false, MalformedFile("content", "pages is not a list of identifiers")
 	}
-	return slices.DeleteFunc(ids, func(id string) bool { return id == "" }), nil
+	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+	return ids, len(ids) > 0, nil
 }
 
 type cPage struct {
