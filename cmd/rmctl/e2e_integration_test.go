@@ -318,6 +318,32 @@ func TestE2E_Writing(t *testing.T) {
 	}
 }
 
+// An account that has never synced, as rmfakecloud keeps one: its root is an
+// empty hash at generation 0. The library lists as empty, the first put
+// lands on top of it, and the next read, through the cache, finds exactly
+// that document. A regression guard: the cache handled this root before the
+// cloud adapter did.
+func TestE2E_FirstImportIntoAnEmptyAccount(t *testing.T) {
+	e := newE2E(t)
+	e.cloud.Empty()
+	e.register()
+	if ls := e.ok("ls", "/"); strings.TrimSpace(ls) != "" {
+		t.Fatalf("an empty account lists %q", ls)
+	}
+	e.ok("put", localPDF(t, "first.pdf", 2), "/", "--yes")
+	if _, gen := e.cloud.Root(); gen != 1 {
+		t.Fatalf("the first write left generation %d", gen)
+	}
+	if names := e.names(); len(names) != 1 || names["first"] == nil {
+		t.Fatalf("library after the first put: %v", names)
+	}
+	for range 2 {
+		if ls := e.ok("ls", "/"); !strings.Contains(ls, "first") || strings.Count(strings.TrimSpace(ls), "\n") != 0 {
+			t.Fatalf("ls after the first put: %q", ls)
+		}
+	}
+}
+
 // A root that moves under a write is replayed: the write lands on the new
 // root and keeps what the other writer did.
 func TestE2E_WriteSurvivesAConcurrentChange(t *testing.T) {

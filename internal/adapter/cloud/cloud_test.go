@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/altessa-s/rmcloud-go"
+
 	"github.com/altessa-s/rmctl/internal/adapter/cloud"
 	"github.com/altessa-s/rmctl/internal/clouddouble"
 	"github.com/altessa-s/rmctl/internal/domain"
@@ -184,6 +186,21 @@ func TestFirstImportIntoAnEmptyAccount(t *testing.T) {
 	again, err := c.Root(ctx)
 	if err != nil || again.Generation != 1 || len(again.Records) != 1 || again.Records[0] != rec {
 		t.Fatalf("%+v %v", again, err)
+	}
+}
+
+// A root that names no index past generation 0 is no library rmctl can
+// build on: a commit on top of it would drop every document.
+func TestAnEmptyHashPastGenerationZeroIsRefused(t *testing.T) {
+	t.Parallel()
+	double, c := registered(t)
+	double.Empty()
+	double.Advance()
+	if state, err := c.Root(t.Context()); !rmcloud.IsKind(err, rmcloud.KindMissingHash) {
+		t.Fatalf("root: %+v %v", state, err)
+	}
+	if hash, gen, err := c.Pointer(t.Context()); !rmcloud.IsKind(err, rmcloud.KindMissingHash) {
+		t.Fatalf("pointer: %q %d %v", hash, gen, err)
 	}
 }
 

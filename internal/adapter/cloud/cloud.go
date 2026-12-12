@@ -53,9 +53,10 @@ func New(client *rmcloud.Client) *Cloud {
 }
 
 // Root reads the root and its index. A library with no root yet is an empty
-// root at generation 0; so is a root that names no index, which is how
-// rmfakecloud answers for an account that has never synced, with the
-// generation it gave.
+// root at generation 0; so is a root that names no index at generation 0,
+// which is how rmfakecloud answers for an account that has never synced. A
+// root that names no index at a later generation is refused: committing on
+// top of it would drop the library.
 func (c *Cloud) Root(ctx context.Context) (port.RootState, error) {
 	root, err := c.client.Root(ctx)
 	if errors.Is(err, rmcloud.ErrNoRootYet) {
@@ -65,7 +66,10 @@ func (c *Cloud) Root(ctx context.Context) (port.RootState, error) {
 		return port.RootState{}, mapErr(err)
 	}
 	if root.Hash == "" {
-		return port.RootState{Generation: root.Generation}, nil
+		if root.Generation != 0 {
+			return port.RootState{}, emptyRootError(root.Generation)
+		}
+		return port.RootState{}, nil
 	}
 	index, err := c.client.Index(ctx, root.Hash, rootName)
 	if err != nil {
@@ -289,6 +293,13 @@ func event(n rmcloud.Notification) port.Event {
 		}
 	}
 	return ev
+}
+
+// emptyRootError refuses a root that names no index past generation 0,
+// saying why, with the missing hash in the chain.
+func emptyRootError(generation int64) error {
+	return fmt.Errorf("the cloud root at generation %d names no index; refusing it, as a write on top of it would drop the library: %w",
+		generation, &rmcloud.MissingHashError{Name: rootName})
 }
 
 // mapErr names the transport failures the use cases branch on with the
