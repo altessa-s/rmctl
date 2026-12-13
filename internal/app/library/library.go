@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/altessa-s/go-atlas-core/runtime/concurrency"
 
@@ -309,7 +310,10 @@ type Change func(ctx context.Context, tree *domain.Tree, state port.RootState) (
 // the attempt limit, after which port.ErrRootConflict is returned. A change
 // that leaves the records as they are writes
 // nothing. Cancellation is honored up to the root write, which is the last
-// point where stopping costs nothing.
+// point where stopping costs nothing. A root write that fails otherwise may
+// still have landed with its answer lost, and another writer may have moved
+// the root since: Commit reads the root once more and reports success when
+// it holds the change, so that a retry does not write it a second time.
 func (l *Library) Commit(ctx context.Context, change Change) (port.RootState, error) {
 	l.commitMu.Lock()
 	defer l.commitMu.Unlock()
@@ -337,12 +341,66 @@ func (l *Library) Commit(ctx context.Context, change Change) (port.RootState, er
 			continue
 		}
 		if err != nil {
+			if now, ok := l.landed(ctx, state, records); ok {
+				l.log.Warn("the root write failed, but the cloud holds the change", "err", err, "generation", now.Generation)
+				l.listCommitted(ctx, now)
+				return now, nil
+			}
 			return port.RootState{}, err
 		}
 		l.listCommitted(ctx, root)
 		return root, nil
 	}
 	return port.RootState{}, port.ErrRootConflict
+}
+
+// readBackTimeout bounds the read of the root after a failed write, which
+// also runs when the write was canceled: a canceled or timed-out write is the
+// likeliest to have landed unanswered.
+const readBackTimeout = 5 * time.Second
+
+// landed reads the root after a failed write of records on top of base and
+// returns it when it holds that write: a newer generation with every record
+// the write added or changed, exactly, and none of those it removed. Other
+// records may differ, as another writer may have committed since. A write
+// that only reorders the records counts when the root is exactly those
+// records.
+func (l *Library) landed(ctx context.Context, base port.RootState, records []domain.Record) (port.RootState, bool) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBackTimeout)
+	defer cancel()
+	now, err := l.roots.Root(ctx)
+	if err != nil || now.Generation <= base.Generation {
+		return port.RootState{}, false
+	}
+	held := make(map[domain.ItemID]domain.Record, len(now.Records))
+	for _, rec := range now.Records {
+		held[rec.ID] = rec
+	}
+	kept := make(map[domain.ItemID]bool, len(records))
+	changed := false
+	for _, rec := range records {
+		kept[rec.ID] = true
+		if slices.Contains(base.Records, rec) {
+			continue
+		}
+		changed = true
+		if held[rec.ID] != rec {
+			return port.RootState{}, false
+		}
+	}
+	for _, rec := range base.Records {
+		if kept[rec.ID] {
+			continue
+		}
+		changed = true
+		if _, ok := held[rec.ID]; ok {
+			return port.RootState{}, false
+		}
+	}
+	if !changed && !slices.Equal(now.Records, records) {
+		return port.RootState{}, false
+	}
+	return now, true
 }
 
 // Replace returns records with the record of rec.ID swapped for rec, in place.

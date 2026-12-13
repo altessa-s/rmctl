@@ -526,3 +526,156 @@ func TestLoadObserver(t *testing.T) {
 		}
 	})
 }
+
+// lostAnswer writes the root, or not, then lets another writer commit and
+// loses the answer, as a dropped connection after the cloud took the write
+// would.
+type lostAnswer struct {
+	*porttest.Cloud
+	land      bool
+	meanwhile func(c *porttest.Cloud)
+	cancel    context.CancelFunc
+}
+
+var errLost = errors.New("connection lost")
+
+// Root fails on a done context, as a client of the cloud would.
+func (l *lostAnswer) Root(ctx context.Context) (port.RootState, error) {
+	if err := ctx.Err(); err != nil {
+		return port.RootState{}, err
+	}
+	return l.Cloud.Root(ctx)
+}
+
+func (l *lostAnswer) CommitRoot(ctx context.Context, base port.RootState, records []domain.Record) (port.RootState, error) {
+	if l.land {
+		if _, err := l.Cloud.CommitRoot(ctx, base, records); err != nil {
+			return port.RootState{}, err
+		}
+	}
+	if l.meanwhile != nil {
+		l.meanwhile(l.Cloud)
+	}
+	if l.cancel != nil {
+		l.cancel()
+	}
+	return port.RootState{}, errLost
+}
+
+func TestCommitAfterALostAnswer(t *testing.T) {
+	t.Parallel()
+	other := func(c *porttest.Cloud) { c.Add(porttest.Doc{ID: "b1", Name: "Theirs", Ext: "pdf"}) }
+	ids := func(recs []domain.Record) map[domain.ItemID]int {
+		out := map[domain.ItemID]int{}
+		for _, r := range recs {
+			out[r.ID]++
+		}
+		return out
+	}
+	t.Run("a write that landed under another one is done", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, land: true, meanwhile: other}
+		state, err := library.New(roots, c, c).Commit(t.Context(), appendFolder(c))
+		got := ids(c.Records())
+		if err != nil || got["new"] != 1 || got["b1"] != 1 || c.Count("CommitRoot") != 1 ||
+			state.Generation != c.Generation() {
+			t.Fatalf("%v %+v, root %v, %d writes", err, state, got, c.Count("CommitRoot"))
+		}
+	})
+	t.Run("a removal that landed is done", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, land: true, meanwhile: other}
+		_, err := library.New(roots, c, c).Commit(t.Context(), func(_ context.Context, _ *domain.Tree, s port.RootState) ([]domain.Record, error) {
+			return slices.DeleteFunc(slices.Clone(s.Records), func(r domain.Record) bool { return r.ID == "d1" }), nil
+		})
+		if got := ids(c.Records()); err != nil || got["d1"] != 0 || got["b1"] != 1 {
+			t.Fatalf("%v, root %v", err, got)
+		}
+	})
+	t.Run("a write that did not land fails", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, meanwhile: other}
+		_, err := library.New(roots, c, c).Commit(t.Context(), appendFolder(c))
+		if !errors.Is(err, errLost) || ids(c.Records())["new"] != 0 {
+			t.Fatalf("%v, root %v", err, ids(c.Records()))
+		}
+	})
+	t.Run("a write changed again since fails", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, land: true, meanwhile: func(c *porttest.Cloud) {
+			recs := c.Records()
+			for i, r := range recs {
+				if r.ID == "new" {
+					recs[i] = c.Record(porttest.Doc{ID: "new", Name: "Renamed", Folder: true})
+				}
+			}
+			c.SetRoot(recs)
+		}}
+		if _, err := library.New(roots, c, c).Commit(t.Context(), appendFolder(c)); !errors.Is(err, errLost) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a removal that did not land fails", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, meanwhile: other}
+		_, err := library.New(roots, c, c).Commit(t.Context(), func(_ context.Context, _ *domain.Tree, s port.RootState) ([]domain.Record, error) {
+			return slices.DeleteFunc(slices.Clone(s.Records), func(r domain.Record) bool { return r.ID == "d1" }), nil
+		})
+		if !errors.Is(err, errLost) || ids(c.Records())["d1"] != 1 {
+			t.Fatalf("%v, root %v", err, ids(c.Records()))
+		}
+	})
+	t.Run("a write on an unmoved root did not land", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c}
+		if _, err := library.New(roots, c, c).Commit(t.Context(), appendFolder(c)); !errors.Is(err, errLost) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a reorder that did not land fails", func(t *testing.T) {
+		t.Parallel()
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, meanwhile: other}
+		_, err := library.New(roots, c, c).Commit(t.Context(), func(_ context.Context, _ *domain.Tree, s port.RootState) ([]domain.Record, error) {
+			out := slices.Clone(s.Records)
+			slices.Reverse(out)
+			return out, nil
+		})
+		if !errors.Is(err, errLost) {
+			t.Fatalf("got %v", err)
+		}
+	})
+	t.Run("a canceled write that landed is done", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, land: true, cancel: cancel}
+		if _, err := library.New(roots, c, c).Commit(ctx, appendFolder(c)); err != nil || ids(c.Records())["new"] != 1 {
+			t.Fatalf("%v, root %v", err, ids(c.Records()))
+		}
+	})
+	t.Run("a canceled write that did not land fails", func(t *testing.T) {
+		t.Parallel()
+		ctx, cancel := context.WithCancel(t.Context())
+		c := porttest.NewCloud()
+		sample(c)
+		roots := &lostAnswer{Cloud: c, cancel: cancel}
+		if _, err := library.New(roots, c, c).Commit(ctx, appendFolder(c)); !errors.Is(err, errLost) || c.Count("Root") != 2 {
+			t.Fatalf("%v, %d root reads", err, c.Count("Root"))
+		}
+	})
+}
