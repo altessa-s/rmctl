@@ -215,6 +215,29 @@ func TestPageMarkdown(t *testing.T) {
 		{"leading blanks", []domain.Paragraph{
 			item(" \ta", domain.StyleBullet, 1), item("  b", domain.StyleBulletNested, 2),
 		}, "- a\n  - b\n"},
+		// An empty paragraph between two lists of one kind ends the first:
+		// the next takes the other delimiter, and the one after that the
+		// first again, so no two neighbours join.
+		{"parted numbered lists", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item("", domain.StylePlain, 0),
+			item("b", domain.StyleNumbered, 1), item("c", domain.StyleNumbered, 1),
+			item("d", domain.StyleNumberedNested, 2), item("", domain.StylePlain, 0),
+			item("e", domain.StyleNumbered, 1),
+		}, "1. a\n\n1) b\n2) c\n   1. d\n\n1. e\n"},
+		{"parted bullet lists", []domain.Paragraph{
+			item("a", domain.StyleBullet, 1), item("", domain.StylePlain, 0),
+			item("b", domain.StyleCheckbox, 1), item("c", domain.StyleBulletNested, 2),
+		}, "- a\n\n* [ ] b\n  - c\n"},
+		{"parted lists of two kinds", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item("", domain.StylePlain, 0), item("b", domain.StyleBullet, 1),
+		}, "1. a\n\n- b\n"},
+		{"lists parted by text", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item("note", domain.StylePlain, 0), item("b", domain.StyleNumbered, 1),
+		}, "1. a\n\nnote\n\n1. b\n"},
+		{"parted deep start", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item(" ", domain.StylePlain, 0),
+			item("b", domain.StyleNumberedNested, 2), item("c", domain.StyleNumbered, 1),
+		}, "1. a\n\n1) b\n1) c\n"},
 	} {
 		if got := domain.PageMarkdown(domain.Page{Paragraphs: c.items}, "#"); got != c.want {
 			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)

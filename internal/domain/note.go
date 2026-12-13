@@ -61,18 +61,19 @@ func isNumbered(s ParagraphStyle) bool {
 // from 1 otherwise: after anything that is not a list line, after a line of
 // another list at its level, or as the first item below its parent. That
 // numbers the page's own lists; a renderer may join two numbered runs that
-// end up at one indent, levels 1, 3, 2 for one, and count on across them. A
-// page with no text is "".
+// end up at one indent, levels 1, 3, 2 for one, and count on across them. An
+// empty paragraph between two lists of one kind at the margin ends the first:
+// the second takes the other delimiter, "1)" for "1." and "*" for "-", as a
+// blank line alone would join them into one list. A page with no text is "".
 func PageMarkdown(p Page, heading string) string {
 	var b strings.Builder
-	// open holds the items the next one may hang from or follow, shallowest
-	// first.
-	var open []openItem
+	var lists listLayout
 	prevList, written := false, false
 	for _, para := range p.Paragraphs {
 		if strings.TrimSpace(para.Text) == "" {
 			// An empty paragraph only parts what is around it.
-			open, prevList = open[:0], false
+			lists.part()
+			prevList = false
 			continue
 		}
 		list := para.Style.IsListItem()
@@ -82,37 +83,14 @@ func PageMarkdown(p Page, heading string) string {
 		written = true
 		prevList = list
 		if !list {
-			open = open[:0]
+			lists.end()
 			writeMarkdownLine(&b, para, heading)
 			b.WriteByte('\n')
 			continue
 		}
-		level := para.Depth()
-		for len(open) > 0 && open[len(open)-1].level > level {
-			open = open[:len(open)-1]
-		}
-		item := openItem{level: level}
-		if n := len(open); n > 0 && open[n-1].level == level {
-			// The item before it at the same level: a sibling.
-			previous := open[n-1]
-			open = open[:n-1]
-			item.indent = previous.indent
-			if isNumbered(para.Style) {
-				item.number = previous.number + 1
-			}
-		} else {
-			if n > 0 {
-				item.indent = open[n-1].column
-			}
-			if isNumbered(para.Style) {
-				item.number = 1
-			}
-		}
-		marker := listMarker(para.Style, item.number)
-		item.column = item.indent + len(marker)
-		open = append(open, item)
+		item := lists.place(para.Depth(), isNumbered(para.Style))
 		b.WriteString(strings.Repeat(" ", item.indent))
-		b.WriteString(marker)
+		b.WriteString(listMarker(item))
 		b.WriteString(checkbox(para.Style))
 		// Leading blanks would move where the item's text starts, and with
 		// it which items hang from it.
@@ -122,20 +100,88 @@ func PageMarkdown(p Page, heading string) string {
 	return b.String()
 }
 
-// openItem is a list item that a later one may hang from or follow: its
-// level on the page, the column its marker starts at, the column its text
-// starts at, and its number, or 0 when it is not numbered.
-type openItem struct {
-	level, indent, column, number int
+// listLayout places the list items of a page one after another.
+type listLayout struct {
+	// open holds the items the next one may hang from or follow, shallowest
+	// first.
+	open []openItem
+	// margin is the last item written at the margin since the last line that
+	// is not a list line, and parted whether an empty paragraph followed it.
+	margin           openItem
+	atMargin, parted bool
 }
 
-// listMarker is the marker of a list item: "- ", or its number and ". ".
-// The text of the item starts after it.
-func listMarker(s ParagraphStyle, number int) string {
-	if isNumbered(s) {
-		return strconv.Itoa(number) + ". "
+// part is an empty paragraph: no item hangs from or follows one above it.
+func (l *listLayout) part() {
+	l.open = l.open[:0]
+	l.parted = l.atMargin
+}
+
+// end is a line that is not a list line: the lists above it are over.
+func (l *listLayout) end() {
+	l.open, l.atMargin, l.parted = l.open[:0], false, false
+}
+
+// place lays out the next item, of level and numbered or not, and returns
+// it.
+func (l *listLayout) place(level int, numbered bool) openItem {
+	for len(l.open) > 0 && l.open[len(l.open)-1].level > level {
+		l.open = l.open[:len(l.open)-1]
 	}
-	return "- "
+	item := openItem{level: level, numbered: numbered}
+	if n := len(l.open); n > 0 && l.open[n-1].level == level {
+		// The item before it at the same level: a sibling.
+		previous := l.open[n-1]
+		l.open = l.open[:n-1]
+		item.indent, item.other = previous.indent, previous.other
+		if numbered {
+			item.number = previous.number + 1
+		}
+	} else {
+		if n > 0 {
+			item.indent = l.open[n-1].column
+		}
+		if numbered {
+			item.number = 1
+		}
+		if item.indent == 0 && l.atMargin {
+			// At the margin a list of the same kind continues the one above
+			// it unless an empty paragraph parted them, when it takes the
+			// other delimiter to start a list of its own.
+			item.other = l.margin.other != (l.parted && l.margin.numbered == numbered)
+		}
+	}
+	item.column = item.indent + len(listMarker(item))
+	l.open = append(l.open, item)
+	if item.indent == 0 {
+		l.margin, l.atMargin, l.parted = item, true, false
+	}
+	return item
+}
+
+// openItem is a list item that a later one may hang from or follow: its
+// level on the page, the column its marker starts at, the column its text
+// starts at, its number, or 0 when it is not numbered, and whether it is
+// numbered and takes the other delimiter.
+type openItem struct {
+	level, indent, column, number int
+	numbered, other               bool
+}
+
+// listMarker is the marker of a list item: "- ", or its number and ". ", or
+// with the other delimiter "* " and ") ". The text of the item starts after
+// it.
+func listMarker(item openItem) string {
+	switch {
+	case item.numbered && item.other:
+		return strconv.Itoa(item.number) + ") "
+	case item.numbered:
+		return strconv.Itoa(item.number) + ". "
+	case item.other:
+		return "* "
+	default:
+		return "- "
+	}
 }
 
 // checkbox is the box a checkbox item writes after its marker, as part of
