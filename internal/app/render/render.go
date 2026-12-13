@@ -156,8 +156,8 @@ func pageOptions(opts port.RenderOptions) (port.RenderOptions, error) {
 	if opts.Unreadable == "" {
 		opts.Unreadable = port.UnreadablePlaceholder
 	}
-	if !slices.Contains([]port.Unreadable{port.UnreadablePlaceholder, port.UnreadableBlank, port.UnreadableStrict}, opts.Unreadable) {
-		return opts, fmt.Errorf("%w: unknown unreadable page policy %q", ErrBadOptions, opts.Unreadable)
+	if err := opts.Unreadable.Validate(); err != nil {
+		return opts, fmt.Errorf("%w: %w", ErrBadOptions, err)
 	}
 	return opts, nil
 }

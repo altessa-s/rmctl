@@ -10,7 +10,8 @@
       "skipped_blocks": 2,
       "refused_pages": 0,
       "links_dropped": 1,
-      "unreadable_pages": 1
+      "unreadable_pages": 1,
+      "missing_pages": 1
     },
     {
       "path": "out/B.pdf",
@@ -21,7 +22,8 @@
       "skipped_blocks": 0,
       "refused_pages": 0,
       "links_dropped": 0,
-      "unreadable_pages": 0
+      "unreadable_pages": 0,
+      "missing_pages": 0
     },
     {
       "path": "out/Sub/C.pdf",
@@ -33,6 +35,7 @@
       "refused_pages": 0,
       "links_dropped": 0,
       "unreadable_pages": 0,
+      "missing_pages": 0,
       "error": "C: refused: pages moved"
     }
   ],

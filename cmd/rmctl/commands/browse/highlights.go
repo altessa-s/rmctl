@@ -72,7 +72,8 @@ func newHighlights(env *cliutil.Env) *cobra.Command {
 			--incremental skips a document whose note is there with the document's
 			modification time, which each note written takes, and which that
 			record shows written from the same document with the same options, and
-			a document the record shows had no highlights, unread. A note is
+			a document the record shows had no highlights, unread. A document with
+			unreadable pages is retried even when it yielded no highlights. A note is
 			rmctl's: one edited by hand is written again. The notes the record
 			lists whose document is no longer below the folder — deleted, moved,
 			renamed or put in the trash — are left where they are; --prune moves
@@ -95,6 +96,11 @@ func newHighlights(env *cliutil.Env) *cobra.Command {
 		ValidArgsFunction: cliutil.UpTo(1, cliutil.OrFiles(cliutil.CompleteRemote(env, false), "rmdoc")),
 		SilenceUsage:      true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			policy, err := cliutil.UnreadablePages(cmd)
+			if err != nil {
+				return err
+			}
+			f.policy = policy
 			link, err := domain.ParsePageLink(f.pdfLink)
 			if err != nil {
 				return cliutil.Usagef("highlights: --pdf-link: %v", err)
@@ -186,11 +192,14 @@ func (f *highlightsFlags) writeTree(cmd *cobra.Command, env *cliutil.Env, n port
 	case strings.EqualFold(filepath.Ext(f.dest), ".md"):
 		return cliutil.Usagef("highlights: %s is a folder: -o names the directory its notes go into, not a file such as %s", query, f.dest)
 	}
-	report, err := n.NotesTree(cmd.Context(), query, f.dest, port.NoteOptions{PDFLink: f.pdfLink}, f.tree)
+	report, err := n.NotesTree(cmd.Context(), query, f.dest, port.NoteOptions{PDFLink: f.pdfLink, Unreadable: f.policy}, f.tree)
 	if err != nil && (len(report.Documents) == 0 || cmd.Context().Err() != nil) {
 		return cliutil.PagesErr("highlights", err)
 	}
 	w := cmd.ErrOrStderr()
+	for _, d := range report.Documents {
+		warnUnreadable(w, d.LibraryPath, d.Diagnostics)
+	}
 	if len(report.Moved) > 0 {
 		cliutil.Notef(w, "%d notes of documents no longer below %s were moved into %s", len(report.Moved), query, domain.NotesRemovedDir)
 	}
@@ -221,6 +230,7 @@ type notesView struct {
 
 // noteView is one document of a folder's notes.
 type noteView struct {
+	pageCounts
 	Path       string `json:"path"`
 	Document   string `json:"document"`
 	ID         string `json:"id"`
@@ -245,7 +255,10 @@ func notesResult(r port.NotesTreeReport) output.Result {
 		{Title: "error", Role: output.RoleText},
 	}}
 	for _, d := range r.Documents {
-		dv := noteView{Path: d.Path, Document: d.LibraryPath, ID: string(d.Document.ID), Status: string(d.Status), Highlights: d.Highlights}
+		dv := noteView{
+			Path: d.Path, Document: d.LibraryPath, ID: string(d.Document.ID), Status: string(d.Status),
+			Highlights: d.Highlights, pageCounts: counts(d.Diagnostics),
+		}
 		count := output.Text("")
 		if d.Status == port.NoteWritten {
 			count = output.Count(d.Highlights)

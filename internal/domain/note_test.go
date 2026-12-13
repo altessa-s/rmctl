@@ -135,6 +135,91 @@ func TestPageMarkdown(t *testing.T) {
 	if got := domain.PageMarkdown(domain.Page{}, "#"); got != "" {
 		t.Fatalf("%q", got)
 	}
+	// The lists of a Paper Pro Move page, three deep in each family, and an
+	// older nested style that names no level.
+	nested := domain.Page{Paragraphs: []domain.Paragraph{
+		{Text: "Fcd", Style: domain.StyleBullet, Level: 1},
+		{Text: "Gbfg", Style: domain.StyleBulletNested, Level: 2},
+		{Text: "Gvb", Style: domain.StyleBulletNested, Level: 3},
+		{Text: "old", Style: domain.StyleBulletNested},
+		{Text: "Fg", Style: domain.StyleNumbered, Level: 1},
+		{Text: "Fff", Style: domain.StyleNumberedNested, Level: 2},
+		{Text: "V", Style: domain.StyleNumberedNested, Level: 3},
+		{Text: "W", Style: domain.StyleNumberedNested, Level: 3},
+		{Text: "X", Style: domain.StyleNumberedNested, Level: 2},
+		{Text: "Y", Style: domain.StyleNumberedNested, Level: 3},
+		{Text: "Z", Style: domain.StyleNumbered, Level: 1},
+		{Text: "Gdg", Style: domain.StyleCheckbox, Level: 1},
+		{Text: "Bgfd", Style: domain.StyleCheckboxNested, Level: 2},
+		{Text: "Cgfb", Style: domain.StyleCheckboxDoneNested, Level: 3},
+	}}
+	want := "- Fcd\n  - Gbfg\n    - Gvb\n  - old\n" +
+		"1. Fg\n   1. Fff\n      1. V\n      2. W\n   2. X\n      1. Y\n2. Z\n" +
+		"- [ ] Gdg\n  - [ ] Bgfd\n    - [x] Cgfb\n"
+	if got := domain.PageMarkdown(nested, "#"); got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	// Lists of one family inside another: an item is indented to the text
+	// of the item it hangs from, a nested line does not end the numbered
+	// list above it, and an item two levels down is taken one level down.
+	item := func(text string, style domain.ParagraphStyle, level int) domain.Paragraph {
+		return domain.Paragraph{Text: text, Style: style, Level: level}
+	}
+	mixed := []domain.Paragraph{
+		item("a", domain.StyleNumbered, 1),
+		item("sub", domain.StyleBulletNested, 2),
+		item("b", domain.StyleNumbered, 1),
+		item("n", domain.StyleNumberedNested, 2),
+		item("c", domain.StyleBulletNested, 3),
+		item("d", domain.StyleNumberedNested, 2),
+		item("task", domain.StyleCheckbox, 1),
+		item("child", domain.StyleCheckboxNested, 2),
+		item("deep", domain.StyleBulletNested, 3),
+		item("e", domain.StyleBullet, 1),
+		item("skip", domain.StyleBulletNested, 3),
+	}
+	for range 8 {
+		mixed = append(mixed, item("x", domain.StyleNumbered, 1))
+	}
+	mixed = append(mixed, item("y", domain.StyleNumberedNested, 2))
+	want = "1. a\n   - sub\n2. b\n   1. n\n      - c\n   2. d\n" +
+		"- [ ] task\n  - [ ] child\n    - deep\n- e\n  - skip\n" +
+		"1. x\n2. x\n3. x\n4. x\n5. x\n6. x\n7. x\n8. x\n"
+	if got := domain.PageMarkdown(domain.Page{Paragraphs: mixed}, "#"); got != want+"   1. y\n" {
+		t.Fatalf("got\n%s\nwant\n%s", got, want+"   1. y\n")
+	}
+	tenth := append(slices.Clone(mixed[11:19]), item("x", domain.StyleNumbered, 1), item("x", domain.StyleNumbered, 1), item("y", domain.StyleNumberedNested, 2))
+	if got := domain.PageMarkdown(domain.Page{Paragraphs: tenth}, "#"); !strings.HasSuffix(got, "9. x\n10. x\n    1. y\n") {
+		t.Fatalf("the item under the tenth: %q", got)
+	}
+	// Items that skip a level hang from the nearest shallower item and stay
+	// siblings of each other; a list may start below the first level; blanks
+	// before an item's text do not move where it starts.
+	for _, c := range []struct {
+		name  string
+		items []domain.Paragraph
+		want  string
+	}{
+		{"skipped level", []domain.Paragraph{
+			item("a", domain.StyleNumbered, 1), item("b", domain.StyleNumberedNested, 3),
+			item("c", domain.StyleNumberedNested, 3), item("d", domain.StyleNumberedNested, 3),
+		}, "1. a\n   1. b\n   2. c\n   3. d\n"},
+		{"back from a skip", []domain.Paragraph{
+			item("a", domain.StyleBullet, 1), item("b", domain.StyleBulletNested, 3),
+			item("c", domain.StyleBulletNested, 2), item("d", domain.StyleBulletNested, 3),
+		}, "- a\n  - b\n  - c\n    - d\n"},
+		{"starts deep", []domain.Paragraph{
+			item("a", domain.StyleNumberedNested, 2), item("b", domain.StyleNumberedNested, 2),
+			item("c", domain.StyleBulletNested, 3),
+		}, "1. a\n2. b\n   - c\n"},
+		{"leading blanks", []domain.Paragraph{
+			item(" \ta", domain.StyleBullet, 1), item("  b", domain.StyleBulletNested, 2),
+		}, "- a\n  - b\n"},
+	} {
+		if got := domain.PageMarkdown(domain.Page{Paragraphs: c.items}, "#"); got != c.want {
+			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)
+		}
+	}
 	if got := domain.HighlightText(domain.Highlight{Text: "x"}); got != domain.NoText {
 		t.Fatal(got)
 	}

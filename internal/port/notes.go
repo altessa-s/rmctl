@@ -16,6 +16,10 @@ type NoteOptions struct {
 	// in a PDF kept beside the notes, as domain.ParsePageLink reads it; ""
 	// links none.
 	PDFLink string
+	// Unreadable controls extraction. Placeholder (the default when empty)
+	// and blank keep readable highlights and report unreadable pages.
+	// Strict fails the affected document.
+	Unreadable Unreadable
 }
 
 // NotesTreeOptions shape the notes of every document below a folder.
@@ -30,7 +34,7 @@ type NotesTreeOptions struct {
 	// modification time, and which the directory's record shows written
 	// from the same document with the same options; every note written
 	// takes that time. A document the record shows had nothing to write is
-	// skipped unread while it stays as it was.
+	// skipped unread while it stays as it was. A partial document is always retried.
 	Incremental bool
 	// Prune moves the notes the record lists whose document is no longer
 	// below the folder — deleted, moved, renamed or in the trash — into the
@@ -67,7 +71,8 @@ type NotedDocument struct {
 	LibraryPath, Path string
 	Status            NoteStatus
 	// Highlights counts the highlights of a note written.
-	Highlights int
+	Highlights  int
+	Diagnostics PageDiagnostics
 	// Err is why a document failed.
 	Err error
 }

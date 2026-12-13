@@ -65,7 +65,7 @@ func TestInspect(t *testing.T) {
 func TestPages(t *testing.T) {
 	t.Parallel()
 	s, _, _, _ := fixture(t)
-	docs, err := s.Pages(t.Context(), "a.rmdoc", nil)
+	docs, err := s.Pages(t.Context(), "a.rmdoc", nil, port.UnreadableStrict)
 	if err != nil || len(docs) != 2 {
 		t.Fatalf("%v %+v", err, docs)
 	}
@@ -77,11 +77,11 @@ func TestPages(t *testing.T) {
 	if docs[1].Pages[0].Highlights[0].Text != "marked only" {
 		t.Fatalf("%+v", docs[1])
 	}
-	one, err := s.Pages(t.Context(), "a.rmdoc", []string{"1"})
+	one, err := s.Pages(t.Context(), "a.rmdoc", []string{"1"}, port.UnreadableStrict)
 	if err != nil || len(one[0].Pages) != 1 || one[0].Pages[0].ID != "b" {
 		t.Fatalf("%v %+v", err, one)
 	}
-	if _, err := s.Pages(t.Context(), "a.rmdoc", []string{"9"}); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := s.Pages(t.Context(), "a.rmdoc", []string{"9"}, port.UnreadableStrict); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("a page past the end: %v", err)
 	}
 }
@@ -92,7 +92,7 @@ func TestRefusals(t *testing.T) {
 	if _, err := s.Inspect(t.Context(), "missing.rmdoc"); err == nil {
 		t.Fatal("a missing archive opened")
 	}
-	if _, err := s.Pages(t.Context(), "missing.rmdoc", nil); err == nil {
+	if _, err := s.Pages(t.Context(), "missing.rmdoc", nil, port.UnreadableStrict); err == nil {
 		t.Fatal("a missing archive opened")
 	}
 	data, err := arc.Pack([]domain.ArchiveFile{{Name: "f1.metadata", Data: []byte(`{"visibleName":"F","type":"CollectionType"}`)}})
@@ -100,18 +100,18 @@ func TestRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	files.Write("folder.rmdoc", data)
-	if _, err := s.Pages(t.Context(), "folder.rmdoc", nil); !errors.Is(err, domain.ErrNotFound) {
+	if _, err := s.Pages(t.Context(), "folder.rmdoc", nil, port.UnreadableStrict); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("an archive with no document: %v", err)
 	}
 	pr.Fail["ReadPage"] = errBoom
-	if _, err := s.Pages(t.Context(), "a.rmdoc", nil); !errors.Is(err, errBoom) {
+	if _, err := s.Pages(t.Context(), "a.rmdoc", nil, port.UnreadableStrict); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
 	}
 	arc.Fail["Read"] = errBoom
 	if _, err := s.Inspect(t.Context(), "a.rmdoc"); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
 	}
-	if _, err := s.Pages(t.Context(), "a.rmdoc", nil); !errors.Is(err, errBoom) {
+	if _, err := s.Pages(t.Context(), "a.rmdoc", nil, port.UnreadableStrict); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
 	}
 }
@@ -166,7 +166,7 @@ func TestReadsOnlyWhatItNeeds(t *testing.T) {
 	files.Write("r.rmdoc", data)
 	r := &reading{ArchiveReader: arc}
 	s := archives.New(r, porttest.NewPages())
-	if _, err := s.Pages(t.Context(), "r.rmdoc", nil); err != nil {
+	if _, err := s.Pages(t.Context(), "r.rmdoc", nil, port.UnreadableStrict); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"n1.metadata", "n1.content", "n1/a.rm"}; !slices.Equal(r.read, want) {
@@ -195,8 +195,8 @@ func TestMissingPageFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	files.Write("m.rmdoc", data)
-	docs, err := archives.New(arc, porttest.NewPages()).Pages(t.Context(), "m.rmdoc", nil)
-	if err != nil || len(docs[0].Pages) != 1 || len(docs[0].Pages[0].Paragraphs) != 0 {
+	docs, err := archives.New(arc, porttest.NewPages()).Pages(t.Context(), "m.rmdoc", nil, port.UnreadableStrict)
+	if err != nil || len(docs[0].Pages) != 1 || len(docs[0].Pages[0].Paragraphs) != 0 || !docs[0].Pages[0].Missing {
 		t.Fatalf("%v %+v", err, docs)
 	}
 }

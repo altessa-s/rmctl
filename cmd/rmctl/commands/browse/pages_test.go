@@ -143,6 +143,7 @@ func TestStyleNames(t *testing.T) {
 	for style, want := range map[domain.ParagraphStyle]string{
 		domain.StylePlain: "plain", domain.StyleHeading: "heading", domain.StyleBold: "bold", domain.StyleBullet: "bullet",
 		domain.StyleBulletNested: "bullet-nested", domain.StyleCheckbox: "checkbox", domain.StyleCheckboxDone: "checkbox-done",
+		domain.StyleCheckboxNested: "checkbox-nested", domain.StyleCheckboxDoneNested: "checkbox-done-nested",
 		domain.StyleNumbered: "numbered", domain.StyleNumberedNested: "numbered-nested", domain.ParagraphStyle(0): "plain",
 	} {
 		if got := StyleName(style); got != want {
@@ -220,5 +221,22 @@ func TestTextKeepsItsOwnFormat(t *testing.T) {
 	}
 	if r := exec(map[string]string{"RMCTL_FORMAT": "table"}, "text", "/Notes"); r.Code != 0 || !strings.HasPrefix(r.Out, "Page 1") {
 		t.Fatalf("%q", r.Out)
+	}
+}
+
+func TestUnreadablePageFlag(t *testing.T) {
+	t.Parallel()
+	for _, cmd := range []string{"text", "highlights"} {
+		for _, value := range []string{"", "skip"} {
+			r := run(t, &clitest.Fake{}, cmd, "/Notes", "--unreadable-pages", value)
+			want := fmt.Sprintf("%s: unknown --unreadable-pages %q: use placeholder, blank or strict", cmd, value)
+			if r.Code != cliutil.CodeUsage || r.Error.Error() != want {
+				t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
+			}
+		}
+		r := run(t, &clitest.Fake{}, "__complete", cmd, "/Notes", "--unreadable-pages", "")
+		if r.Out != "placeholder\nblank\nstrict\n:4\n" {
+			t.Fatalf("%s completion: %q", cmd, r.Out)
+		}
 	}
 }

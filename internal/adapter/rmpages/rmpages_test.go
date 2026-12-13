@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/altessa-s/rmctl/internal/adapter/rmpages"
@@ -126,11 +127,15 @@ func TestEraseRefuses(t *testing.T) {
 func TestReadRefusesGarbage(t *testing.T) {
 	t.Parallel()
 	pages := rmpages.New(slog.New(slog.DiscardHandler))
-	var malformed *domain.MalformedFileError
 	for _, data := range [][]byte{nil, []byte("not a page")} {
-		if _, err := pages.ReadPage(data); !errors.As(err, &malformed) {
-			t.Errorf("%q: %v", data, err)
+		_, err := pages.ReadPage(data)
+		if _, ok := errors.AsType[*domain.MalformedFileError](err); !ok {
+			t.Fatalf("%q: %v", data, err)
 		}
+		if strings.Count(err.Error(), "rmlines:") != 1 {
+			t.Errorf("parser cause repeated: %v", err)
+		}
+
 		if _, err := pages.Highlights(data); err == nil {
 			t.Errorf("%q: highlights of garbage", data)
 		}
@@ -239,5 +244,19 @@ func TestReadCountsMarks(t *testing.T) {
 	}
 	if marks, _ := p.ReadPage(page(t, "highlighter-blue-orange.rm")); marks.Stats.Marks <= len(marks.Highlights) {
 		t.Fatalf("the highlighter strokes are not counted: %d marks, %d highlights", marks.Stats.Marks, len(marks.Highlights))
+	}
+}
+
+func TestReadOlderGenerations(t *testing.T) {
+	t.Parallel()
+	pages := rmpages.New(nil)
+	for _, version := range []string{"3", "5"} {
+		_, err := pages.ReadPage([]byte("reMarkable .lines file, version=" + version + "          "))
+		if !errors.Is(err, domain.ErrPageVersion) || !strings.Contains(err.Error(), "version "+version) {
+			t.Fatalf("version %s: %v", version, err)
+		}
+		if _, malformed := errors.AsType[*domain.MalformedFileError](err); malformed {
+			t.Fatalf("version %s was classified as malformed: %v", version, err)
+		}
 	}
 }

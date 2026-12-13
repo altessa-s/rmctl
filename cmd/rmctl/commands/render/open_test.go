@@ -32,7 +32,7 @@ func TestOpen(t *testing.T) {
 	t.Parallel()
 	f := &clitest.Fake{Opened: port.OpenReport{RenderReport: port.RenderReport{Path: "/c/rendered/k/Notes-rendered.pdf", Pages: 3}, Drawn: true}}
 	r := runOpen(t, f, clitest.Options{}, "open", "/Notes")
-	want := "path\t/c/rendered/k/Notes-rendered.pdf\ndrawn\ttrue\npages\t3\nunreadable_pages\t0\n"
+	want := "path\t/c/rendered/k/Notes-rendered.pdf\ndrawn\ttrue\npages\t3\nunreadable_pages\t0\nmissing_pages\t0\n"
 	if r.Code != 0 || r.Out != want || r.Err != "" || f.Calls()[0] != "Open /Notes  format=pdf page=0 mode=fresh grain=mask paper=a4 scale=0 quality=0" {
 		t.Fatalf("%d %q %q %v", r.Code, r.Out, r.Err, f.Calls())
 	}

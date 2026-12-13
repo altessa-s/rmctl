@@ -46,7 +46,7 @@ func newPage(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			doc, err := p.Pages(cmd.Context(), args[0], cliutil.SplitPages(pages))
+			doc, err := p.Pages(cmd.Context(), args[0], cliutil.SplitPages(pages), port.UnreadableStrict)
 			if err != nil {
 				return cliutil.PagesErr("debug page", err)
 			}

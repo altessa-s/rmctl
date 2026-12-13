@@ -41,6 +41,8 @@ type Entry struct {
 	// Empty records a document that gave nothing to write: no file of it
 	// stands at the path.
 	Empty bool `json:"empty,omitzero"`
+	// Partial keeps an incomplete note eligible for retry and pruning.
+	Partial bool `json:"partial,omitzero"`
 }
 
 // EntryOf is what a record keeps of a file written from it with opts.

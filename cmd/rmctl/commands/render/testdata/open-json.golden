@@ -5,5 +5,6 @@
   "skipped_blocks": 0,
   "refused_pages": 0,
   "links_dropped": 0,
-  "unreadable_pages": 0
+  "unreadable_pages": 0,
+  "missing_pages": 0
 }

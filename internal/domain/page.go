@@ -4,11 +4,38 @@
 
 package domain
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrPagesUnsupported means this build reads no .rm pages: it was built
 // without cgo, and the page format library is C.
 var ErrPagesUnsupported = errors.New("this build of rmctl reads no .rm pages (built without cgo)")
+
+// ErrPageVersion means the page uses a format this build cannot read.
+var ErrPageVersion = errors.New("unsupported page generation")
+
+// PageReadError identifies a page that could not be parsed.
+type PageReadError struct {
+	Number      int
+	ID          string
+	Unsupported bool
+	Cause       error
+}
+
+func (e *PageReadError) Error() string {
+	reason := "does not parse"
+	if e.Unsupported {
+		reason = "is of a format this rmctl does not read"
+	}
+	return fmt.Sprintf("page %d (%s) %s", e.Number, e.ID, reason)
+}
+
+// Is lets callers recognize a page failure independently of the parser.
+func (e *PageReadError) Is(target error) bool { return target == ErrUnreadablePage }
+
+func (e *PageReadError) Unwrap() error { return e.Cause }
 
 // ParagraphStyle is the style of a typed paragraph, as the page format
 // numbers it.
@@ -16,21 +43,45 @@ type ParagraphStyle int
 
 // The paragraph styles of the page format.
 const (
-	StylePlain          ParagraphStyle = 1
-	StyleHeading        ParagraphStyle = 2
-	StyleBold           ParagraphStyle = 3
-	StyleBullet         ParagraphStyle = 4
-	StyleBulletNested   ParagraphStyle = 5
-	StyleCheckbox       ParagraphStyle = 6
-	StyleCheckboxDone   ParagraphStyle = 7
-	StyleNumbered       ParagraphStyle = 10
-	StyleNumberedNested ParagraphStyle = 11
+	StylePlain        ParagraphStyle = 1
+	StyleHeading      ParagraphStyle = 2
+	StyleBold         ParagraphStyle = 3
+	StyleBullet       ParagraphStyle = 4
+	StyleBulletNested ParagraphStyle = 5
+	StyleCheckbox     ParagraphStyle = 6
+	StyleCheckboxDone ParagraphStyle = 7
+	// The nested checkboxes of the Paper Pro Move.
+	StyleCheckboxNested     ParagraphStyle = 8
+	StyleCheckboxDoneNested ParagraphStyle = 9
+	StyleNumbered           ParagraphStyle = 10
+	StyleNumberedNested     ParagraphStyle = 11
 )
 
 // Paragraph is one paragraph of typed text.
 type Paragraph struct {
 	Text  string
 	Style ParagraphStyle
+	// Level is how deep a list item is nested, from 1, when the page says;
+	// 0 leaves it to the style.
+	Level int
+}
+
+// nestedDepth is the depth of a nested style that names no level of its
+// own, as the reMarkable 2 writes one: the second.
+const nestedDepth = 2
+
+// Depth is how deep a list item is nested, counting from 1: the page's own
+// level, or the second for a nested style that names none.
+func (p Paragraph) Depth() int {
+	if p.Level > 0 {
+		return p.Level
+	}
+	switch p.Style {
+	case StyleBulletNested, StyleCheckboxNested, StyleCheckboxDoneNested, StyleNumberedNested:
+		return nestedDepth
+	default:
+		return 1
+	}
 }
 
 // Rect is a rectangle in the page's own coordinates.
@@ -75,4 +126,7 @@ type Page struct {
 	Paragraphs []Paragraph
 	Highlights []Highlight
 	Stats      PageStats
+	// Missing means the page order lists this page but there is no .rm file.
+	Missing    bool
+	Unreadable *PageReadError
 }

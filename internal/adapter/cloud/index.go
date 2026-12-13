@@ -19,7 +19,9 @@ import (
 // it back.
 
 // Pointer reads the root pointer, without its index. A library with no root
-// yet is "" at generation 0.
+// yet is "" at generation 0, and so is a root that names no index at
+// generation 0; one that names no index at a later generation is refused,
+// as [Cloud.Root] refuses it.
 func (c *Cloud) Pointer(ctx context.Context) (hash string, generation int64, err error) {
 	root, err := c.client.Root(ctx)
 	if errors.Is(err, rmcloud.ErrNoRootYet) {
@@ -27,6 +29,9 @@ func (c *Cloud) Pointer(ctx context.Context) (hash string, generation int64, err
 	}
 	if err != nil {
 		return "", 0, mapErr(err)
+	}
+	if root.Hash == "" && root.Generation != 0 {
+		return "", 0, emptyRootError(root.Generation)
 	}
 	return root.Hash, root.Generation, nil
 }

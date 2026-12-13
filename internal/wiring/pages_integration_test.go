@@ -57,7 +57,7 @@ func TestIntegration_PagesOfTabletDocuments(t *testing.T) {
 			PageBodies: [][]byte{tabletPage(t, "Wikipedia_highlighted_p1.rm")}},
 	)
 
-	text, err := svc.Pages.Pages(t.Context(), "/Typed", nil)
+	text, err := svc.Pages.Pages(t.Context(), "/Typed", nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestIntegration_PagesOfTabletDocuments(t *testing.T) {
 		t.Fatalf("%+v", text.Pages)
 	}
 
-	wiki, err := svc.Pages.Pages(t.Context(), "/Wiki", nil)
+	wiki, err := svc.Pages.Pages(t.Context(), "/Wiki", nil, port.UnreadableStrict)
 	if err != nil || len(wiki.Pages) != 1 || len(wiki.Pages[0].Highlights) != 4 {
 		t.Fatalf("%+v %v", wiki, err)
 	}
@@ -79,7 +79,7 @@ func TestIntegration_PagesOfTabletDocuments(t *testing.T) {
 	if err != nil || report.Erased != 4 || report.Pages != 1 {
 		t.Fatalf("%+v %v", report, err)
 	}
-	wiki, err = svc.Pages.Pages(t.Context(), "/Wiki", nil)
+	wiki, err = svc.Pages.Pages(t.Context(), "/Wiki", nil, port.UnreadableStrict)
 	if err != nil || len(wiki.Pages[0].Highlights) != 0 {
 		t.Fatalf("after unmark: %+v %v", wiki.Pages, err)
 	}
@@ -140,7 +140,7 @@ func TestIntegration_NotebookFromMarkdown(t *testing.T) {
 	if it.Kind != domain.KindNotebook || it.Name != "notes" {
 		t.Fatalf("%+v", it)
 	}
-	got, err := svc.Pages.Pages(t.Context(), string(it.ID), nil)
+	got, err := svc.Pages.Pages(t.Context(), string(it.ID), nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}

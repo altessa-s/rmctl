@@ -7,6 +7,8 @@
 package renderer
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,6 +16,7 @@ import (
 	"io"
 	"io/fs"
 	"math"
+	"strings"
 	"sync"
 
 	"github.com/altessa-s/rmrender-go/fonts"
@@ -77,6 +80,13 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 		return port.RenderReport{}, fmt.Errorf("open the document: %w", err)
 	}
 	defer func() { _ = doc.Close() }()
+
+	// Comparing names in memory is safe even when an entry is unsuitable as a local path.
+	directory, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
+		return port.RenderReport{}, fmt.Errorf("read the archive directory: %w", err)
+	}
+
 	o := &rmrender.Options{Fonts: f, Paper: paper(opts.Paper), PDFGrain: grain(opts.Grain), Unreadable: unreadable(opts.Unreadable)}
 	if opts.NoTemplates {
 		o.Templates = rmrender.NoTemplates()
@@ -107,9 +117,41 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 		if opts.Progress != nil {
 			opts.Progress(1, 1)
 		}
-		return port.RenderReport{Pages: 1, UnreadablePages: stand}, nil
+		return port.RenderReport{Pages: 1, UnreadablePages: stand, MissingPages: missingPages(doc, directory, opts.Page-1, 1)}, nil
 	}
-	return writePDF(ctx, doc, opts, o, w)
+	report, err := writePDF(ctx, doc, opts, o, w)
+	if err == nil {
+		report.MissingPages = missingPages(doc, directory, 0, report.Pages)
+	}
+	return report, err
+}
+
+// missingPages checks the listed slots only. A PDF can supply pages of its own.
+func missingPages(doc *rmrender.Document, directory *zip.Reader, start, count int) int {
+	pages := doc.Pages()
+	if start >= len(pages) {
+		return 0
+	}
+	pages = pages[start : start+min(count, len(pages)-start)]
+
+	present := make(map[string]bool)
+	prefix := doc.ID() + "/"
+	for _, f := range directory.File {
+		name, ok := strings.CutPrefix(f.Name, prefix)
+		if !ok || strings.Contains(name, "/") {
+			continue
+		}
+		if id, ok := strings.CutSuffix(name, ".rm"); ok {
+			present[id] = true
+		}
+	}
+	missing := 0
+	for _, page := range pages {
+		if !present[page.ID] {
+			missing++
+		}
+	}
+	return missing
 }
 
 // writePDF streams the document and reports completion against its page count,
@@ -157,11 +199,8 @@ func explained(err error) error {
 	if !errors.As(err, &p) {
 		return err
 	}
-	why := "does not parse"
-	if errors.Is(err, rmrender.ErrUnsupported) {
-		why = "is of a format this rmctl does not read"
-	}
-	return fmt.Errorf("page %d (%s) %s; %w", p.Page+1, p.ID, why, domain.ErrUnreadablePage)
+	problem := &domain.PageReadError{Number: p.Page + 1, ID: p.ID, Unsupported: errors.Is(err, rmrender.ErrUnsupported), Cause: err}
+	return fmt.Errorf("%w; %w", problem, domain.ErrUnreadablePage)
 }
 
 // page draws the page opts.Page of doc as opts.Format names: an SVG, a

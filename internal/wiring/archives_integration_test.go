@@ -47,11 +47,11 @@ func TestIntegration_ExportInspectImport(t *testing.T) {
 	if err != nil || len(inspected.Documents) != 1 || inspected.Documents[0].Name != "Notes" || inspected.Documents[0].ID != id {
 		t.Fatalf("%+v %v", inspected, err)
 	}
-	offline, err := svc.Archives.Pages(t.Context(), path, nil)
+	offline, err := svc.Archives.Pages(t.Context(), path, nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cloudText, err := svc.Pages.Pages(t.Context(), "/Notes", nil)
+	cloudText, err := svc.Pages.Pages(t.Context(), "/Notes", nil, port.UnreadableStrict)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestIntegration_ExportInspectImport(t *testing.T) {
 	if copyOf.From != id || copyOf.Item.ID == id || copyOf.Item.Parent != "f0000000-0000-4000-8000-0000000000aa" {
 		t.Fatalf("%+v", copyOf)
 	}
-	again, err := svc.Pages.Pages(t.Context(), string(copyOf.Item.ID), nil)
+	again, err := svc.Pages.Pages(t.Context(), string(copyOf.Item.ID), nil, port.UnreadableStrict)
 	if err != nil || !slices.Equal(paragraphs(again), want) {
 		t.Fatalf("imported %q, want %q (%v)", paragraphs(again), want, err)
 	}

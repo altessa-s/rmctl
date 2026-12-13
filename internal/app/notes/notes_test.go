@@ -16,6 +16,7 @@ import (
 
 	"github.com/altessa-s/rmctl/internal/app/library"
 	"github.com/altessa-s/rmctl/internal/app/notes"
+	"github.com/altessa-s/rmctl/internal/app/outdir"
 	"github.com/altessa-s/rmctl/internal/app/pages"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
@@ -147,6 +148,9 @@ func TestNotesTreeMirrorsTheFolders(t *testing.T) {
 			t.Fatalf("jobs %d: %v", jobs, got)
 		}
 		for _, d := range report.Documents {
+			if d.Path == "out/Plain.md" && d.Diagnostics.Missing != 1 {
+				t.Fatalf("skipped document without a page file: %+v", d.Diagnostics)
+			}
 			if d.Status != port.NoteWritten {
 				continue
 			}
@@ -267,6 +271,70 @@ func TestNotesTreeIncremental(t *testing.T) {
 	if report = f.run(t, "/Books", port.NoteOptions{PDFLink: "{path}.pdf"}, port.NotesTreeOptions{}); report.Count(port.NoteWritten) != 4 ||
 		f.pages.Count("ReadPage") == reads {
 		t.Fatalf("%q", rows(report))
+	}
+}
+
+func TestNotesTreePartialNotes(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		page   []byte
+		status port.NoteStatus
+	}{
+		{"empty", typed, port.NoteSkipped},
+		{"written", marked("kept"), port.NoteWritten},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := setup(t)
+			d := docs()[7]
+			d.Pages = [][]byte{[]byte("damaged"), tc.page}
+			f.put(d)
+			tree := port.NotesTreeOptions{Incremental: true}
+			for run := 1; run <= 2; run++ {
+				report := f.run(t, "/Books/Sub", port.NoteOptions{}, tree)
+				if report.Count(tc.status) != 1 || f.pages.Count("ReadPage") != run*2 {
+					t.Fatalf("run %d: %q, page reads %d", run, rows(report), f.pages.Count("ReadPage"))
+				}
+				diag := report.Documents[0].Diagnostics
+				if len(diag.Unreadable) != 1 || diag.Unreadable[0].Number != 1 {
+					t.Fatalf("run %d: %+v", run, diag)
+				}
+				e := outdir.Read(f.files, "out", notes.RecordName)["a-b.md"]
+				if !e.Partial || e.Empty != (tc.status == port.NoteSkipped) {
+					t.Fatalf("run %d: recorded %+v", run, e)
+				}
+			}
+			report, err := f.s.NotesTree(t.Context(), "/Books/Sub", "out", port.NoteOptions{Unreadable: port.UnreadableStrict}, tree)
+			if !errors.Is(err, notes.ErrDocumentsFailed) || report.Count(port.NoteFailed) != 1 ||
+				!errors.Is(report.Documents[0].Err, domain.ErrUnreadablePage) {
+				t.Fatalf("strict retry: %q, %v", rows(report), err)
+			}
+
+			f.drop(d.ID)
+			tree.Prune = true
+			report = f.run(t, "/Books/Sub", port.NoteOptions{}, tree)
+			var want []string
+			if tc.status == port.NoteWritten {
+				want = []string{"out/.rmctl-removed/a-b.md"}
+				if note := f.note(t, want[0]); !strings.Contains(note, "kept") {
+					t.Fatalf("pruned note lost its highlight: %q", note)
+				}
+			}
+			if !slices.Equal(report.Moved, want) || !slices.Equal(written(f), want) ||
+				len(report.Left) != 0 || len(outdir.Read(f.files, "out", notes.RecordName)) != 0 {
+				t.Fatalf("after prune: moved %v, left %v, files %v", report.Moved, report.Left, f.files.Paths())
+			}
+		})
+	}
+}
+
+func TestNotesTreeRejectsUnknownPolicy(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	f.drop("d7aaaaaa")
+	_, err := f.s.NotesTree(t.Context(), "/Books/Sub", "out", port.NoteOptions{Unreadable: "typo"}, port.NotesTreeOptions{})
+	if err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Fatalf("unknown unreadable page policy on empty folder: %v", err)
 	}
 }
 

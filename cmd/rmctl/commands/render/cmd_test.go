@@ -69,11 +69,11 @@ func TestRenderPDF(t *testing.T) {
 	t.Parallel()
 	f := &clitest.Fake{Rendered: port.RenderReport{Path: "Notes-rendered.pdf", Pages: 3}}
 	r := run(t, f, clitest.Options{}, "render", "/Notes")
-	want := "path\tNotes-rendered.pdf\npages\t3\nskipped_blocks\t0\nrefused_pages\t0\nlinks_dropped\t0\nunreadable_pages\t0\n"
+	want := "path\tNotes-rendered.pdf\npages\t3\nskipped_blocks\t0\nrefused_pages\t0\nlinks_dropped\t0\nunreadable_pages\t0\nmissing_pages\t0\n"
 	if r.Code != 0 || r.Out != want || r.Err != "" || f.Calls()[0] != "Render /Notes  format=pdf page=0 mode=fresh grain=mask paper=a4 scale=0 quality=0" {
 		t.Fatalf("%d %q %q %v", r.Code, r.Out, r.Err, f.Calls())
 	}
-	f = &clitest.Fake{Rendered: port.RenderReport{Pages: 12, SkippedBlocks: 2, RefusedPages: 1, LinksDropped: 3, UnreadablePages: 2}}
+	f = &clitest.Fake{Rendered: port.RenderReport{Pages: 12, SkippedBlocks: 2, RefusedPages: 1, LinksDropped: 3, UnreadablePages: 2, MissingPages: 4}}
 	r = run(t, f, clitest.Options{}, "render", "d-paper", "-o", "out.pdf", "--mode", "Recomposed", "--paper", "letter", "--json")
 	if r.Code != 0 || f.Calls()[0] != "Render d-paper out.pdf format=pdf page=0 mode=recomposed grain=mask paper=letter scale=0 quality=0" {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
@@ -233,7 +233,7 @@ func treeReport() port.RenderTreeReport {
 	return port.RenderTreeReport{Documents: []port.RenderedDocument{
 		{
 			Document: domain.Item{ID: "d1"}, LibraryPath: "/Notes/A", Status: port.RenderRendered,
-			Report: port.RenderReport{Path: "out/A.pdf", Pages: 4, SkippedBlocks: 2, LinksDropped: 1, UnreadablePages: 1},
+			Report: port.RenderReport{Path: "out/A.pdf", Pages: 4, SkippedBlocks: 2, LinksDropped: 1, UnreadablePages: 1, MissingPages: 1},
 		},
 		{Document: domain.Item{ID: "d2"}, LibraryPath: "/Notes/B", Status: port.RenderUnchanged, Report: port.RenderReport{Path: "out/B.pdf"}},
 		{

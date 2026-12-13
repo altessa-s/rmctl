@@ -471,7 +471,7 @@ func newUnmark(env *cliutil.Env) *cobra.Command {
 				return err
 			}
 			selected := cliutil.SplitPages(pages)
-			doc, err := p.Pages(cmd.Context(), args[0], selected)
+			doc, err := p.Pages(cmd.Context(), args[0], selected, port.UnreadableStrict)
 			if err != nil {
 				return cliutil.PagesErr("unmark", err)
 			}

@@ -90,8 +90,9 @@ type job struct {
 	outdir.Planned
 	// rel is the note's path below the directory, with slashes, without
 	// its extension.
-	rel  string
-	link domain.PageLink
+	rel    string
+	link   domain.PageLink
+	policy port.Unreadable
 	// always writes a note even when the document has no highlights.
 	always bool
 	// keep is set for an incremental run when the record shows the
@@ -107,7 +108,7 @@ type job struct {
 // was written from and with which options: an incremental run keeps a
 // note only when the record shows the same document, modified at the same
 // time, written with the same options, and the note still has that time;
-// it skips unread a document the record shows had nothing to write. A
+// it retries partial notes, even those that had nothing to write. A
 // record missing or unreadable keeps nothing. A document with no
 // highlights gets no note, unless tree.AllDocs, or unless the record
 // shows it had one: a note then follows its document. The notes the
@@ -117,6 +118,9 @@ type job struct {
 func (s *Service) NotesTree(
 	ctx context.Context, query, dir string, opts port.NoteOptions, tree port.NotesTreeOptions,
 ) (port.NotesTreeReport, error) {
+	if err := opts.Unreadable.Validate(); err != nil {
+		return port.NotesTreeReport{}, err
+	}
 	link, err := domain.ParsePageLink(opts.PDFLink)
 	if err != nil {
 		return port.NotesTreeReport{}, err
@@ -154,9 +158,9 @@ func (s *Service) NotesTree(
 		prev, had := old[key]
 		e, known := recorded[key]
 		d := s.noteOne(ctx, job{
-			Planned: plan[i], rel: strings.TrimSuffix(key, "."+noteExt), link: link,
+			Planned: plan[i], rel: strings.TrimSuffix(key, "."+noteExt), link: link, policy: opts.Unreadable,
 			always: tree.AllDocs || (had && !prev.Empty && prev.ID == plan[i].Document.ID),
-			keep:   tree.Incremental && known, empty: e.Empty,
+			keep:   tree.Incremental && known && !e.Partial, empty: e.Empty,
 		})
 		if d.Err != nil && ctx.Err() != nil {
 			return d, ctx.Err()
@@ -208,15 +212,11 @@ func (s *Service) noteOne(ctx context.Context, j job) port.NotedDocument {
 			return d
 		}
 	}
-	// A document without a page file has no highlight and no typed text.
-	if !j.always && !pages.HasPages(doc) {
-		d.Status = port.NoteSkipped
-		return d
-	}
-	read, err := s.reader.Read(ctx, doc, nil)
+	read, err := s.reader.Read(ctx, doc, nil, j.policy)
 	if err != nil {
 		return fail(err)
 	}
+	d.Diagnostics = port.Diagnostics(read)
 	d.Highlights = domain.Highlights(read)
 	if d.Highlights == 0 && !j.always {
 		d.Status = port.NoteSkipped
@@ -253,8 +253,9 @@ func remember(recorded map[string]outdir.Entry, dir string, docs []port.NotedDoc
 		}
 		e := outdir.EntryOf(d.Document, opts)
 		e.Empty = d.Status == port.NoteSkipped
+		e.Partial = len(d.Diagnostics.Unreadable) > 0
 		key := outdir.Key(dir, d.Path)
-		if prev, ok := recorded[key]; ok && prev.Matches(d.Document, opts) && prev.Empty == e.Empty {
+		if prev, ok := recorded[key]; ok && prev.Matches(d.Document, opts) && prev.Empty == e.Empty && prev.Partial == e.Partial {
 			continue
 		}
 		recorded[key] = e

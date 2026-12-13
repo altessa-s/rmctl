@@ -42,6 +42,26 @@ type DocumentText struct {
 	Pages []domain.Page
 }
 
+// PageDiagnostics describes the selected pages with absent or unreadable files.
+type PageDiagnostics struct {
+	Missing    int
+	Unreadable []*domain.PageReadError
+}
+
+// Diagnostics collects warnings in page order for the selected document.
+func Diagnostics(pages []domain.Page) PageDiagnostics {
+	var d PageDiagnostics
+	for _, page := range pages {
+		if page.Missing {
+			d.Missing++
+		}
+		if page.Unreadable != nil {
+			d.Unreadable = append(d.Unreadable, page.Unreadable)
+		}
+	}
+	return d
+}
+
 // UnmarkReport says what unmark erased: every mark of the highlighter,
 // Highlights over a text layer and Strokes drawn with it.
 type UnmarkReport struct {
@@ -63,8 +83,10 @@ type NotebookOptions struct {
 type Pages interface {
 	// Pages parses every page of a notebook or annotated document, in the
 	// document's order. pages restricts them to these numbers (from 1) or
-	// identifiers; empty is every page.
-	Pages(ctx context.Context, query string, pages []string) (DocumentText, error)
+	// identifiers; empty is every page. Under placeholder (the default when
+	// policy is empty) and blank, an unreadable page carries its error and
+	// later pages are read. Strict returns the first such error in page order.
+	Pages(ctx context.Context, query string, pages []string, policy Unreadable) (DocumentText, error)
 	// Unmark erases the highlights of a document's pages and commits them.
 	Unmark(ctx context.Context, query string, pages []string) (UnmarkReport, error)
 	// Notebook makes a notebook of typed text from a text or markdown file

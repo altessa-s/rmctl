@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/altessa-s/rmctl/internal/domain"
+	"github.com/altessa-s/rmctl/internal/port"
 	"github.com/altessa-s/rmctl/internal/porttest"
 )
 
@@ -25,7 +26,7 @@ func BenchmarkPages(b *testing.B) {
 	f := newFixture(b, porttest.Doc{ID: "n1", Name: "Big", Pages: bodies})
 	b.ReportAllocs()
 	for b.Loop() {
-		got, err := f.svc.Pages(b.Context(), "n1", nil)
+		got, err := f.svc.Pages(b.Context(), "n1", nil, port.UnreadableStrict)
 		if err != nil || len(got.Pages) != 50 {
 			b.Fatal(err)
 		}

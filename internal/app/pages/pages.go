@@ -85,12 +85,12 @@ func (s *Service) document(ctx context.Context, query string) (*domain.Tree, dom
 }
 
 // Pages implements port.Pages.
-func (s *Service) Pages(ctx context.Context, query string, selected []string) (port.DocumentText, error) {
+func (s *Service) Pages(ctx context.Context, query string, selected []string, policy port.Unreadable) (port.DocumentText, error) {
 	tree, it, err := s.document(ctx, query)
 	if err != nil {
 		return port.DocumentText{}, err
 	}
-	pages, err := s.reader.Read(ctx, it, selected)
+	pages, err := s.reader.Read(ctx, it, selected, policy)
 	if err != nil {
 		return port.DocumentText{}, err
 	}

@@ -53,7 +53,7 @@ func New(log *slog.Logger) Pages {
 func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	page, err := rmlines.Parse(data)
 	if err != nil {
-		return domain.Page{}, mapErr(err)
+		return domain.Page{}, readError(err)
 	}
 	out := domain.Page{
 		Stats: domain.PageStats{
@@ -70,7 +70,7 @@ func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	}
 	marks, err := rmlines.HighlighterItems(data)
 	if err != nil {
-		return domain.Page{}, mapErr(err)
+		return domain.Page{}, readError(err)
 	}
 	out.Stats.Marks = len(marks)
 	for _, s := range page.Strokes {
@@ -80,11 +80,7 @@ func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	if page.Text != nil {
 		out.Paragraphs = make([]domain.Paragraph, 0, len(page.Text.Paragraphs))
 		for _, p := range page.Text.Paragraphs {
-			style := domain.StylePlain
-			if p.Format != nil && p.Format.Style() != rmlines.StyleUnknown {
-				style = domain.ParagraphStyle(p.Format.Style())
-			}
-			out.Paragraphs = append(out.Paragraphs, domain.Paragraph{Text: p.Text, Style: style})
+			out.Paragraphs = append(out.Paragraphs, paragraph(p))
 		}
 	}
 	for _, h := range page.Highlights {
@@ -171,6 +167,35 @@ func column(c domain.TextColumn) rmlines.TextColumn {
 	}
 }
 
+// paragraph is a typed paragraph of the page: its style, with a checkbox
+// ticked by the bit the Paper Pro Move keeps beside the style, and how deep
+// a list item is nested.
+func paragraph(p rmlines.Paragraph) domain.Paragraph {
+	out := domain.Paragraph{Text: p.Text, Style: domain.StylePlain}
+	if p.Format == nil || p.Format.Style() == rmlines.StyleUnknown {
+		return out
+	}
+	style := p.Format.Style()
+	out.Style = domain.ParagraphStyle(style)
+	if !style.IsListItem() {
+		return out
+	}
+	if p.Format.IsTicked() {
+		switch out.Style {
+		case domain.StyleCheckbox:
+			out.Style = domain.StyleCheckboxDone
+		case domain.StyleCheckboxNested:
+			out.Style = domain.StyleCheckboxDoneNested
+		default:
+		}
+	}
+	// A nested style with no level of its own is the second level.
+	if level := p.Format.Level(); level > 1 {
+		out.Level = level
+	}
+	return out
+}
+
 // draftStyle is the style record of a paragraph the writer is given; ok
 // false leaves the paragraph plain, which the writer writes by default.
 func draftStyle(s domain.ParagraphStyle) (uint8, bool) {
@@ -187,6 +212,10 @@ func draftStyle(s domain.ParagraphStyle) (uint8, bool) {
 		return uint8(rmlines.StyleCheckbox), true
 	case domain.StyleCheckboxDone:
 		return uint8(rmlines.StyleCheckboxChecked), true
+	case domain.StyleCheckboxNested:
+		return uint8(rmlines.StyleCheckboxNested), true
+	case domain.StyleCheckboxDoneNested:
+		return uint8(rmlines.StyleCheckboxCheckedNested), true
 	case domain.StyleNumbered:
 		return uint8(rmlines.StyleNumbered), true
 	case domain.StyleNumberedNested:
@@ -196,11 +225,24 @@ func draftStyle(s domain.ParagraphStyle) (uint8, bool) {
 	}
 }
 
+// Only format errors can be skipped. A failed allocation still stops the read.
+func readError(err error) error {
+	switch {
+	case errors.Is(err, rmlines.ErrUnsupportedVersion), errors.Is(err, rmlines.ErrUnsupportedBlockVersion):
+		return fmt.Errorf("%w: %w", domain.ErrPageVersion, err)
+	case errors.Is(err, rmlines.ErrUnexpectedEOF), errors.Is(err, rmlines.ErrUnsupportedFormat),
+		errors.Is(err, rmlines.ErrMalformedPage), errors.Is(err, rmlines.ErrIncompletePage):
+		return mapErr(err)
+	default:
+		return err
+	}
+}
+
 // mapErr names a page the format cannot read as a malformed file, keeping
 // the library's error in the chain.
 func mapErr(err error) error {
 	if rmErr, ok := errors.AsType[*rmlines.Error](err); ok {
-		return fmt.Errorf("%w: %w", domain.MalformedFile("page", rmErr.Error()), err)
+		return &domain.MalformedFileError{File: "page", Reason: rmErr.Error(), Cause: err}
 	}
 	return err
 }

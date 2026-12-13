@@ -142,7 +142,7 @@ func (s *Service) withText(ctx context.Context, items []domain.Item, text string
 		if !pages.HasPages(it) {
 			return false, nil
 		}
-		read, err := s.pages.Read(ctx, it, nil)
+		read, err := s.pages.Read(ctx, it, nil, port.UnreadableStrict)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", it.Name, err)
 		}
