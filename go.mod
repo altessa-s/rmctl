@@ -8,7 +8,7 @@ require (
 	github.com/MakeNowJust/heredoc v1.0.0
 	github.com/altessa-s/go-atlas-core v0.3.1
 	github.com/altessa-s/go-slogx v0.1.1
-	github.com/altessa-s/rmcloud-go v1.0.3
+	github.com/altessa-s/rmcloud-go v1.0.4
 	github.com/altessa-s/rmdoc-go v1.2.0
 	github.com/altessa-s/rmlines-go v1.2.1
 	github.com/altessa-s/rmrender-go v1.6.3
