@@ -210,9 +210,12 @@ func (e *Engine) pass(ctx context.Context, spec port.MirrorSpec, opts port.Mirro
 // journal names, still at the spec's path. A directory never mirrored
 // takes the folder there, created when missing.
 func (r *run) load(ctx context.Context) error {
-	tree, _, err := r.e.lib.Load(ctx)
+	tree, root, err := r.e.lib.Load(ctx)
 	if err != nil {
 		return err
+	}
+	if (r.spec.Folder == "/" || r.spec.Folder == "") && len(r.j.Items) > 0 && root.Generation == 0 && len(root.Records) == 0 {
+		return fmt.Errorf("%w: the journal tracks documents but the cloud reports a library that has never synced", port.ErrMirrorRefused)
 	}
 	top, made, err := r.folder(ctx, tree)
 	if err != nil {

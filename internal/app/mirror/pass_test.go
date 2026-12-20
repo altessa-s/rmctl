@@ -395,3 +395,25 @@ func TestPassLiteExports(t *testing.T) {
 		t.Fatal("no archive")
 	}
 }
+
+func TestWholeLibraryEmptyRoot(t *testing.T) {
+	t.Parallel()
+	f := setup(t, false, porttest.Doc{ID: "d1aaaaaa", Name: "A", Ext: "pdf"})
+	f.spec.Folder = "/"
+	f.pdfFile("A.pdf", "%pdf d1aaaaaa", 1, time10)
+	want(t, f.pass(port.MirrorRunOptions{}), "adopt A.pdf")
+	f.cloud = porttest.NewCloud()
+	f.engine = f.build(false, porttest.NewClock(now))
+	for _, force := range []bool{false, true} {
+		p, err := f.engine.Pass(t.Context(), f.spec, port.MirrorRunOptions{ForceDelete: force})
+		if !errors.Is(err, port.ErrMirrorRefused) || len(p.Actions) != 0 {
+			t.Fatalf("force=%v: %+v %v", force, p, err)
+		}
+		if _, ok := f.local("A.pdf"); !ok || len(f.items()) != 1 {
+			t.Fatal("lost the file or journal entry")
+		}
+	}
+	f.cloud.SetRoot(nil)
+	want(t, f.pass(port.MirrorRunOptions{}), "refuse A.pdf")
+	want(t, f.pass(port.MirrorRunOptions{ForceDelete: true}), "remove A.pdf -> .rmctl-removed/A.pdf")
+}
