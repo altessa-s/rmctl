@@ -8,6 +8,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // Tree is the library: the items and the links between them. A broken
@@ -226,11 +228,12 @@ func (t *Tree) resolvePath(p string, includeTrashed bool) (Item, bool, error) {
 		if found && !current.Kind.IsFolder() {
 			return Item{}, false, ErrNotAFolder
 		}
+		part = norm.NFC.String(part)
 		var match Item
 		var others []Item
 		for _, id := range t.children[parent] {
 			child := &t.items[t.byID[id]]
-			if child.Name != part || (!includeTrashed && t.IsTrashed(child.ID)) {
+			if norm.NFC.String(child.Name) != part || (!includeTrashed && t.IsTrashed(child.ID)) {
 				continue
 			}
 			if match.ID == "" && others == nil {
@@ -263,7 +266,7 @@ func (t *Tree) sort(ids []ItemID) {
 			}
 			return 1
 		}
-		if c := cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)); c != 0 {
+		if c := cmp.Compare(strings.ToLower(norm.NFC.String(x.Name)), strings.ToLower(norm.NFC.String(y.Name))); c != 0 {
 			return c
 		}
 		return cmp.Compare(x.ID, y.ID)

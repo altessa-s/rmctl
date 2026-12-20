@@ -262,3 +262,28 @@ func TestDeepPathResolvesToItsItem(t *testing.T) {
 		t.Fatalf("resolve full path of %s: got %s, %v", parent, got.ID, err)
 	}
 }
+
+func TestCanonicalPaths(t *testing.T) {
+	t.Parallel()
+	const nfd = "Cafe\u0301"
+	const nfc = "Café"
+	a, b := item(t, "a", nfc, false, ""), item(t, "b", nfd, false, "")
+	for _, tc := range []struct {
+		doc   domain.Item
+		query string
+	}{{a, nfd}, {b, nfc}} {
+		tr := domain.NewTree(1, []domain.Item{tc.doc})
+		got, found, err := tr.Resolve("/"+tc.query, false)
+		if err != nil || !found || got.Name != tc.doc.Name {
+			t.Fatalf("%+v %v", got, err)
+		}
+	}
+	tr := domain.NewTree(1, []domain.Item{b, a})
+	if got := ids(tr.Children(domain.RootID, false)); !slices.Equal(got, []domain.ItemID{"a", "b"}) {
+		t.Fatal(got)
+	}
+	_, _, err := tr.Resolve("/"+nfc, false)
+	if amb, ok := errors.AsType[*domain.AmbiguousError](err); !ok || len(amb.Candidates) != 2 {
+		t.Fatalf("expected ambiguous path, got %v", err)
+	}
+}
