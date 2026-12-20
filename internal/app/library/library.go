@@ -41,9 +41,8 @@ type Library struct {
 	attempts    int
 
 	memoMu sync.Mutex
-	// memo keeps each loaded item under its record hash: the hash covers
-	// every file, so an unchanged hash is an unchanged item.
-	memo map[string]loaded
+	// Schema 3 can change an entry size without changing its hash.
+	memo map[domain.Record]loaded
 
 	// commitMu serializes the commits of this process: two of its own
 	// changes never race each other into a conflict.
@@ -112,7 +111,7 @@ func New(roots port.RootStore, docs port.DocumentStore, blobs port.BlobStore, op
 		log:         slog.New(slog.DiscardHandler),
 		concurrency: DefaultConcurrency,
 		attempts:    DefaultAttempts,
-		memo:        map[string]loaded{},
+		memo:        map[domain.Record]loaded{},
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -152,7 +151,7 @@ func (l *Library) listCommitted(ctx context.Context, root port.RootState) {
 	l.listings.PutListing(root.Hash, tree)
 }
 
-// Build builds the tree of a root already read. Items whose record hash was
+// Build builds the tree of a root already read. Items whose record was
 // loaded before cost no call.
 func (l *Library) Build(ctx context.Context, state port.RootState) (*domain.Tree, error) {
 	step, end := l.follow(state.Records)
@@ -204,7 +203,7 @@ func (l *Library) memoized(records []domain.Record) bool {
 	l.memoMu.Lock()
 	defer l.memoMu.Unlock()
 	for _, rec := range records {
-		if _, ok := l.memo[rec.Hash]; !ok {
+		if _, ok := l.memo[rec]; !ok {
 			return false
 		}
 	}
@@ -213,12 +212,9 @@ func (l *Library) memoized(records []domain.Record) bool {
 
 func (l *Library) item(ctx context.Context, rec domain.Record) (loaded, error) {
 	l.memoMu.Lock()
-	hit, ok := l.memo[rec.Hash]
+	hit, ok := l.memo[rec]
 	l.memoMu.Unlock()
 	if ok {
-		// The record may name the same index under another id only in a
-		// broken root; keep the record's own id.
-		hit.item.ID = rec.ID
 		return hit, nil
 	}
 	got, err := l.loadItem(ctx, rec)
@@ -226,7 +222,7 @@ func (l *Library) item(ctx context.Context, rec domain.Record) (loaded, error) {
 		return loaded{}, err
 	}
 	l.memoMu.Lock()
-	l.memo[rec.Hash] = got
+	l.memo[rec] = got
 	l.memoMu.Unlock()
 	return got, nil
 }
@@ -274,7 +270,11 @@ func (l *Library) Index(ctx context.Context, rec domain.Record) ([]domain.File, 
 func (l *Library) Read(ctx context.Context, f domain.File) ([]byte, error) {
 	if l.cache != nil {
 		if data, ok := l.cache.Get(f.Hash); ok {
-			return data, nil
+			size := int64(len(data))
+			if f.Size <= 0 || size == f.Size {
+				return data, nil
+			}
+			l.log.Debug("cached blob size mismatch", "hash", f.Hash, "cached", size, "expected", f.Size)
 		}
 	}
 	data, err := l.blobs.Read(ctx, f)

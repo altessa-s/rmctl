@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -678,4 +679,56 @@ func TestCommitAfterALostAnswer(t *testing.T) {
 			t.Fatalf("%v, %d root reads", err, c.Count("Root"))
 		}
 	})
+}
+
+func TestSizeOnlyChange(t *testing.T) {
+	t.Parallel()
+	c := porttest.NewCloud()
+	doc := porttest.Doc{ID: "d1", Name: "Paper", Ext: "pdf", Body: []byte("old")}
+	rec := c.Add(doc)[0]
+	lib := newLib(c, library.WithCache(porttest.NewMemCache()))
+	before, _, err := lib.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Body = []byte("longer")
+	changed := c.Readdress(c.Record(doc), rec.Hash)
+	c.SetRoot([]domain.Record{changed})
+	after, _, err := lib.Load(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, _ := before.Get(doc.ID)
+	got, _ := after.Get(doc.ID)
+	if got.Size != old.Size+3 {
+		t.Fatalf("size %d -> %d", old.Size, got.Size)
+	}
+
+	file := c.Put("page.rm", []byte("ink"))
+	if _, err = lib.Read(t.Context(), file); err != nil {
+		t.Fatal(err)
+	}
+	file.Size++
+	c.Fail["Read"] = errBoom
+	if _, err = lib.Read(t.Context(), file); !errors.Is(err, errBoom) {
+		t.Fatalf("changed size should bypass the cache: %v", err)
+	}
+}
+
+func TestCachedReadSize(t *testing.T) {
+	t.Parallel()
+	c, cache := porttest.NewCloud(), porttest.NewMemCache()
+	f := c.Put("page.rm", []byte("ink"))
+	cache.Put(f.Hash, []byte("ink"))
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	lib := newLib(c, library.WithCache(cache), library.WithLogger(log))
+	f.Size = 0
+	if data, err := lib.Read(t.Context(), f); err != nil || string(data) != "ink" || c.Count("Read") != 0 || logs.Len() != 0 {
+		t.Errorf("unknown size: %q %v %v %s", data, err, c.Calls(), logs.String())
+	}
+	f.Size = 4
+	if _, err := lib.Read(t.Context(), f); err != nil || !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "size mismatch") {
+		t.Errorf("size mismatch: %v %s", err, logs.String())
+	}
 }
