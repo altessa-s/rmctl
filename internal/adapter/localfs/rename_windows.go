@@ -23,8 +23,10 @@ func renameNoReplace(from, to string) error {
 			err = windows.MoveFileEx(f, t, 0)
 		}
 	}
+
 	if err != nil {
 		return &os.LinkError{Op: "rename", Old: from, New: to, Err: err}
 	}
+
 	return nil
 }
