@@ -92,11 +92,8 @@ type Options struct {
 }
 
 // Cache decorates the cloud's root and document stores with the indexes
-// kept on disk. Everything it keeps is addressed by its content, so nothing
-// goes stale: a root hash names one root index, a record hash one document
-// index. Only the root pointer moves, and Live and Fresh mode keep it
-// current; reads ask for it once per run (Fresh: not at all within the TTL)
-// and fetch only the indexes whose hash is not kept yet.
+// kept on disk. A schema 3 node hash omits sizes, so a new generation
+// rechecks the root and a changed record size rechecks its document.
 type Cache struct {
 	src   Source
 	store Store
@@ -161,13 +158,13 @@ func (c *Cache) Root(ctx context.Context) (port.RootState, error) {
 	}
 	state := port.RootState{Hash: hash, Generation: generation}
 	if hash != "" {
-		records, ok := c.rootRecords(hash)
+		records, ok := c.rootRecords(hash, generation)
 		if !ok {
 			raw, fetched, err := c.src.RootIndex(ctx, hash)
 			if err != nil {
 				return port.RootState{}, err
 			}
-			c.putIndex(hash, entry{Kind: kindRoot, Raw: raw, Records: recordViews(fetched)}, raw == nil)
+			c.putIndex(hash, entry{Kind: kindRoot, Generation: &generation, Raw: raw, Records: recordViews(fetched)}, raw == nil)
 			records = fetched
 		}
 		state.Records = records
@@ -182,7 +179,7 @@ func (c *Cache) cachedState(ptr pointer) (port.RootState, bool) {
 	if ptr.Hash == "" {
 		return state, true
 	}
-	records, ok := c.rootRecords(ptr.Hash)
+	records, ok := c.rootRecords(ptr.Hash, ptr.Generation)
 	state.Records = records
 	return state, ok
 }
@@ -197,7 +194,7 @@ func (c *Cache) CommitRoot(ctx context.Context, base port.RootState, records []d
 	if err != nil {
 		return port.RootState{}, err
 	}
-	c.putIndex(root.Hash, entry{Kind: kindRoot, Records: recordViews(root.Records)}, true)
+	c.putIndex(root.Hash, entry{Kind: kindRoot, Generation: &root.Generation, Records: recordViews(root.Records)}, true)
 	writePointer(c.store, pointer{Hash: root.Hash, Generation: root.Generation, Confirmed: c.opts.Clock.Now()}, c.opts.Log)
 	return root, nil
 }
@@ -205,7 +202,7 @@ func (c *Cache) CommitRoot(ctx context.Context, base port.RootState, records []d
 // Files implements port.DocumentStore: the index of rec from the cache, else
 // from the cloud, kept for next time.
 func (c *Cache) Files(ctx context.Context, rec domain.Record) ([]domain.File, error) {
-	if files, ok := c.files(rec.Hash); ok {
+	if files, ok := c.files(rec); ok {
 		return files, nil
 	}
 	if c.opts.Mode == Offline {
@@ -215,7 +212,7 @@ func (c *Cache) Files(ctx context.Context, rec domain.Record) ([]domain.File, er
 	if err != nil {
 		return nil, err
 	}
-	c.putIndex(rec.Hash, entry{Kind: kindFiles, Raw: raw, Files: fileViews(files)}, raw == nil)
+	c.putIndex(rec.Hash, entry{Kind: kindFiles, Size: &rec.Size, Raw: raw, Files: fileViews(files)}, raw == nil)
 	return files, nil
 }
 
@@ -229,7 +226,7 @@ func (c *Cache) PutIndex(ctx context.Context, id domain.ItemID, files []domain.F
 	if err != nil {
 		return domain.Record{}, err
 	}
-	c.putIndex(rec.Hash, entry{Kind: kindFiles, Files: fileViews(files)}, true)
+	c.putIndex(rec.Hash, entry{Kind: kindFiles, Size: &rec.Size, Files: fileViews(files)}, true)
 	return rec, nil
 }
 
@@ -237,12 +234,15 @@ func (c *Cache) PutIndex(ctx context.Context, id domain.ItemID, files []domain.F
 // address, read back through the current parser and checked against the
 // hash; else the parsed list, as this process read or wrote it.
 type entry struct {
-	Version int          `json:"v"`
-	Kind    string       `json:"kind"`
-	Hash    string       `json:"hash"`
-	Raw     []byte       `json:"raw,omitempty"`
-	Records []recordView `json:"records,omitempty"`
-	Files   []fileView   `json:"files,omitempty"`
+	// Older entries carry neither field and remain readable offline.
+	Generation *int64       `json:"generation,omitempty"`
+	Size       *int64       `json:"size,omitempty"`
+	Version    int          `json:"v"`
+	Kind       string       `json:"kind"`
+	Hash       string       `json:"hash"`
+	Raw        []byte       `json:"raw,omitempty"`
+	Records    []recordView `json:"records,omitempty"`
+	Files      []fileView   `json:"files,omitempty"`
 }
 
 type recordView struct {
@@ -312,8 +312,17 @@ func (c *Cache) drop(hash, why string) {
 	c.store.Drop(spaceIndexes, hash)
 }
 
+// matches accepts an older parsed entry without a generation or size only
+// offline, where there is no way to refresh it.
+func (c *Cache) matches(cached *int64, want int64) bool {
+	if cached == nil {
+		return c.opts.Mode == Offline
+	}
+	return *cached == want
+}
+
 // rootRecords are the records of the root index hash names, from the cache.
-func (c *Cache) rootRecords(hash string) ([]domain.Record, bool) {
+func (c *Cache) rootRecords(hash string, generation int64) ([]domain.Record, bool) {
 	e, ok := c.index(hash, kindRoot)
 	if !ok {
 		return nil, false
@@ -326,6 +335,9 @@ func (c *Cache) rootRecords(hash string) ([]domain.Record, bool) {
 		}
 		return records, true
 	}
+	if !c.matches(e.Generation, generation) {
+		return nil, false
+	}
 	records := make([]domain.Record, 0, len(e.Records))
 	for _, r := range e.Records {
 		records = append(records, domain.Record{ID: domain.ItemID(r.ID), Hash: r.Hash, Subfiles: r.Subfiles, Size: r.Size})
@@ -333,8 +345,9 @@ func (c *Cache) rootRecords(hash string) ([]domain.Record, bool) {
 	return records, true
 }
 
-// files are the files of the document index hash names, from the cache.
-func (c *Cache) files(hash string) ([]domain.File, bool) {
+// files are the files of the document index rec names, from the cache.
+func (c *Cache) files(rec domain.Record) ([]domain.File, bool) {
+	hash := rec.Hash
 	e, ok := c.index(hash, kindFiles)
 	if !ok {
 		return nil, false
@@ -346,6 +359,9 @@ func (c *Cache) files(hash string) ([]domain.File, bool) {
 			return nil, false
 		}
 		return files, true
+	}
+	if !c.matches(e.Size, rec.Size) {
+		return nil, false
 	}
 	files := make([]domain.File, 0, len(e.Files))
 	for _, f := range e.Files {

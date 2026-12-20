@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -518,5 +519,109 @@ func TestNewNeedsItsParts(t *testing.T) {
 			}()
 			build()
 		}()
+	}
+}
+
+// sizeSource reports the same node hashes across a size correction.
+type sizeSource struct {
+	*source
+	size int64
+}
+
+func (s *sizeSource) RootIndex(context.Context, string) ([]byte, []domain.Record, error) {
+	records := s.records()
+	records[0].Size = s.size
+	return nil, records, nil
+}
+
+func (s *sizeSource) Index(context.Context, domain.Record) ([]byte, []domain.File, error) {
+	return nil, []domain.File{{Name: "d0.metadata", Hash: s.docs["d0"][0].Hash, Size: s.size}}, nil
+}
+
+func TestNodeSizeChange(t *testing.T) {
+	t.Parallel()
+	src := &sizeSource{source: newSource(1), size: 10}
+	st := store(t)
+	cache := indexcache.New(src, st, indexcache.Options{Clock: porttest.NewClock(porttest.Epoch)})
+	before, _ := read(t, cache)
+	src.generation++
+	src.size++
+	after, files := read(t, cache)
+	if before.Hash != after.Hash || after.Records[0].Size != src.size || files[0][0].Size != src.size {
+		t.Fatalf("root %+v, files %v", after, files)
+	}
+
+	cloud := porttest.NewCloud()
+	file := cloud.Put("d0.metadata", []byte("metadata"))
+	st.Put(file.Hash, []byte("metadata"))
+	file.Size++
+	if _, err := indexcache.NewBlobs(cloud, st, nil).Read(t.Context(), file); err != nil || cloud.Count("Read") != 1 {
+		t.Fatalf("read: %v %v", cloud.Calls(), err)
+	}
+}
+
+func TestLegacyIndexes(t *testing.T) {
+	t.Parallel()
+	for _, node := range []bool{false, true} {
+		src, st := newSource(1), store(t)
+		src.nodeHashed = node
+		clk := porttest.NewClock(porttest.Epoch)
+		live := newCache(src, st, clk, indexcache.Live, 0, nil)
+		root, _ := read(t, live)
+		for _, hash := range []string{root.Hash, root.Records[0].Hash} {
+			data, _ := st.Entry(blobcache.SpaceIndexes, hash)
+			var entry map[string]json.RawMessage
+			if err := json.Unmarshal(data, &entry); err != nil {
+				t.Fatal(err)
+			}
+			delete(entry, "generation")
+			delete(entry, "size")
+			data, err := json.Marshal(entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.PutEntry(blobcache.SpaceIndexes, hash, data)
+		}
+		src.reset()
+		read(t, newCache(src, st, clk, indexcache.Offline, 0, nil))
+		read(t, live)
+		read(t, live)
+		want := 0
+		if node {
+			want = 1
+		}
+		if src.calls["RootIndex"] != want || src.calls["Index"] != want {
+			t.Errorf("node=%v: %v", node, src.calls)
+		}
+	}
+}
+
+func TestBlobCacheSizes(t *testing.T) {
+	t.Parallel()
+	cloud, st := porttest.NewCloud(), store(t)
+	f := cloud.Put("page.rm", []byte("ink"))
+	st.Put(f.Hash, []byte("ink"))
+	var logs strings.Builder
+	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	b := indexcache.NewBlobs(cloud, st, log)
+	f.Size = 0
+	if data, err := b.Read(t.Context(), f); err != nil || string(data) != "ink" || cloud.Count("Read") != 0 {
+		t.Errorf("unknown size: %q %v %v", data, err, cloud.Calls())
+	}
+	var buf bytes.Buffer
+	if err := b.Download(t.Context(), f, &buf, nil); err != nil || buf.String() != "ink" || cloud.Count("Download") != 0 {
+		t.Errorf("unknown size: %q %v %v", buf.String(), err, cloud.Calls())
+	}
+	if logs.Len() != 0 {
+		t.Errorf("unknown size: %s", logs.String())
+	}
+	f.Size = 4
+	if _, err := b.Read(t.Context(), f); err != nil || !strings.Contains(logs.String(), "level=DEBUG") || !strings.Contains(logs.String(), "size mismatch") {
+		t.Errorf("read mismatch: %v %s", err, logs.String())
+	}
+	logs.Reset()
+	buf.Reset()
+	if err := b.Download(t.Context(), f, &buf, nil); err != nil || buf.String() != "ink" || cloud.Count("Download") != 1 || !strings.Contains(logs.String(), "size mismatch") {
+		t.Errorf("size mismatch: %q %v %v", buf.String(), err, cloud.Calls())
 	}
 }

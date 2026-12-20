@@ -110,7 +110,7 @@ func TestBlobs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	cache := store(t)
-	blobs := indexcache.NewBlobs(porttest.NewCloud(), cache)
+	blobs := indexcache.NewBlobs(porttest.NewCloud(), cache, nil)
 	f, err := blobs.Upload(ctx, "a.metadata", []byte("{}"))
 	if err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestDecoratorsNeedTheirParts(t *testing.T) {
 	for name, build := range map[string]func(){
 		"admin":    func() { indexcache.NewAdmin(nil, indexcache.Settings{}, nil) },
 		"registry": func() { indexcache.NewRegistry(nil, nil) },
-		"blobs":    func() { indexcache.NewBlobs(nil, nil) },
+		"blobs":    func() { indexcache.NewBlobs(nil, nil, nil) },
 	} {
 		func() {
 			defer func() {

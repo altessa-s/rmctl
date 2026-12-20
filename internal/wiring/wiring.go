@@ -348,9 +348,9 @@ func stores(remote *cloud.Cloud, cfg config.Config, opts Options, clk port.Clock
 	// Every read of a file goes through the cache first: what sync left
 	// there is never downloaded, and is all an offline run has.
 	if offline {
-		b.blobs = indexcache.NewBlobs(indexcache.OfflineBlobs{}, profile)
+		b.blobs = indexcache.NewBlobs(indexcache.OfflineBlobs{}, profile, opts.Logger)
 	} else {
-		b.blobs = indexcache.NewBlobs(remote, profile)
+		b.blobs = indexcache.NewBlobs(remote, profile, opts.Logger)
 	}
 	b.live = ic
 	if mode != indexcache.Live {

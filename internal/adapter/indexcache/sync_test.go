@@ -97,7 +97,7 @@ func TestBlobsReadTheCacheFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Put(page.Hash, []byte("a page"))
-	online := indexcache.NewBlobs(cloud, st)
+	online := indexcache.NewBlobs(cloud, st, nil)
 	var buf bytes.Buffer
 	var done, total int64
 	if err := online.Download(ctx, pdf, &buf, func(d, t int64) { done, total = d, t }); err != nil {
@@ -123,7 +123,7 @@ func TestBlobsReadTheCacheFirst(t *testing.T) {
 	}
 
 	// Offline, the cache is all there is; a missing file names itself.
-	off := indexcache.NewBlobs(indexcache.OfflineBlobs{}, st)
+	off := indexcache.NewBlobs(indexcache.OfflineBlobs{}, st, nil)
 	buf.Reset()
 	if err := off.Download(ctx, pdf, &buf, nil); err != nil || buf.String() != "%PDF the original" {
 		t.Fatal(err)
@@ -153,7 +153,7 @@ func TestBlobsDownloadFailures(t *testing.T) {
 	data := []byte("cached bytes")
 	f := domain.File{Name: "a.pdf", Hash: hashOf(data), Size: int64(len(data))}
 	st.Put(f.Hash, data)
-	b := indexcache.NewBlobs(indexcache.OfflineBlobs{}, st)
+	b := indexcache.NewBlobs(indexcache.OfflineBlobs{}, st, nil)
 	if err := b.Download(context.Background(), f, failingWriter{}, nil); !errors.Is(err, errBoom) {
 		t.Fatal(err)
 	}
