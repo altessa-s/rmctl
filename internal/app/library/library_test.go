@@ -681,6 +681,7 @@ func TestCommitAfterALostAnswer(t *testing.T) {
 	})
 }
 
+// TestSizeOnlyChange pins that Load picks up a document whose size changed while its content hash stayed the same.
 func TestSizeOnlyChange(t *testing.T) {
 	t.Parallel()
 	c := porttest.NewCloud()
@@ -715,6 +716,7 @@ func TestSizeOnlyChange(t *testing.T) {
 	}
 }
 
+// TestCachedReadSize pins that a cached read ignores an unknown size and logs and refetches on a size mismatch.
 func TestCachedReadSize(t *testing.T) {
 	t.Parallel()
 	c, cache := porttest.NewCloud(), porttest.NewMemCache()

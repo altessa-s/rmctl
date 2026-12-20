@@ -528,16 +528,19 @@ type sizeSource struct {
 	size int64
 }
 
+// RootIndex returns the root records with the corrected size.
 func (s *sizeSource) RootIndex(context.Context, string) ([]byte, []domain.Record, error) {
 	records := s.records()
 	records[0].Size = s.size
 	return nil, records, nil
 }
 
+// Index returns a single metadata file with the corrected size.
 func (s *sizeSource) Index(context.Context, domain.Record) ([]byte, []domain.File, error) {
 	return nil, []domain.File{{Name: "d0.metadata", Hash: s.docs["d0"][0].Hash, Size: s.size}}, nil
 }
 
+// TestNodeSizeChange pins that a size correction under unchanged node hashes replaces the cached records and files.
 func TestNodeSizeChange(t *testing.T) {
 	t.Parallel()
 	src := &sizeSource{source: newSource(1), size: 10}
@@ -560,6 +563,7 @@ func TestNodeSizeChange(t *testing.T) {
 	}
 }
 
+// TestLegacyIndexes pins that cache entries written without a generation are still read.
 func TestLegacyIndexes(t *testing.T) {
 	t.Parallel()
 	for _, node := range []bool{false, true} {
@@ -596,6 +600,7 @@ func TestLegacyIndexes(t *testing.T) {
 	}
 }
 
+// TestBlobCacheSizes pins that a cached blob is used when its size is unknown and refetched, with a debug log, when it disagrees with the index.
 func TestBlobCacheSizes(t *testing.T) {
 	t.Parallel()
 	cloud, st := porttest.NewCloud(), store(t)

@@ -263,6 +263,7 @@ func TestDeepPathResolvesToItsItem(t *testing.T) {
 	}
 }
 
+// TestCanonicalPaths pins that Resolve finds an item by a path in either Unicode normalization form.
 func TestCanonicalPaths(t *testing.T) {
 	t.Parallel()
 	const nfd = "Cafe\u0301"

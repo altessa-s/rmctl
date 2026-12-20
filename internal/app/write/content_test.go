@@ -287,6 +287,7 @@ func TestContentOnlyReplayKeepsTheAnnouncedIDs(t *testing.T) {
 	}
 }
 
+// tabletUpdate replaces updates in the document's files and publishes the result, as the tablet syncing in between would.
 func tabletUpdate(t *testing.T, f fixture, it domain.Item, updates ...domain.File) {
 	t.Helper()
 	files := it.Files
@@ -304,6 +305,7 @@ func tabletUpdate(t *testing.T, f fixture, it domain.Item, updates ...domain.Fil
 	f.c.SetRoot(records)
 }
 
+// TestContentOnlyReplayKeepsNewInk pins that a replay after a conflict keeps ink the tablet added in the meantime.
 func TestContentOnlyReplayKeepsNewInk(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
@@ -323,6 +325,7 @@ func TestContentOnlyReplayKeepsNewInk(t *testing.T) {
 	}
 }
 
+// TestContentOnlyInsertedPage pins a content-only upload to a document that has a page inserted on the tablet.
 func TestContentOnlyInsertedPage(t *testing.T) {
 	t.Parallel()
 	for name, layout := range map[string]string{

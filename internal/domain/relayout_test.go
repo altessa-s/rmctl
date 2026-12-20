@@ -285,6 +285,7 @@ func TestRenamedPageFile(t *testing.T) {
 	}
 }
 
+// TestExtendAroundInsertedPage pins that planning a relayout keeps a tablet-inserted page, in both content layouts.
 func TestExtendAroundInsertedPage(t *testing.T) {
 	t.Parallel()
 	for _, content := range []string{

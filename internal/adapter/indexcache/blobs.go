@@ -97,6 +97,7 @@ func NewBlobs(blobs port.BlobStore, cache BlobFiles, log *slog.Logger) *Blobs {
 	return &Blobs{BlobStore: blobs, cache: cache, log: log}
 }
 
+// matchesSize reports whether a cached blob of the given length agrees with the size the index records. An unknown recorded size always matches.
 func (b *Blobs) matchesSize(f domain.File, size int64) bool {
 	if f.Size > 0 && size != f.Size {
 		b.log.Debug("cached blob size mismatch", "hash", f.Hash, "cached", size, "expected", f.Size)

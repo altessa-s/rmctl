@@ -171,6 +171,7 @@ func (s *Service) withText(ctx context.Context, items []domain.Item, text string
 	return out, nil
 }
 
+// matches reports whether item it passes the find query q, restricted to the subtree under.
 func matches(tree *domain.Tree, it domain.Item, q port.FindQuery, under domain.ItemID) bool {
 	if !q.All && tree.IsTrashed(it.ID) {
 		return false

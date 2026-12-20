@@ -147,6 +147,7 @@ func FuzzList(f *testing.F) {
 	})
 }
 
+// TestCanonicalListAndFind pins that List and Find match names regardless of Unicode normalization form.
 func TestCanonicalListAndFind(t *testing.T) {
 	t.Parallel()
 	for stored, query := range map[string]string{"Café": "Cafe\u0301", "Cafe\u0301": "Café"} {
@@ -163,6 +164,7 @@ func TestCanonicalListAndFind(t *testing.T) {
 	}
 }
 
+// TestFindCombiningMarkQuantifier pins that a quantifier after a combining mark applies to the mark alone.
 func TestFindCombiningMarkQuantifier(t *testing.T) {
 	t.Parallel()
 	s, c := service(t)
@@ -174,6 +176,7 @@ func TestFindCombiningMarkQuantifier(t *testing.T) {
 	}
 }
 
+// TestFindStoredPath pins that Find matches the pattern against the stored, not the normalized, name.
 func TestFindStoredPath(t *testing.T) {
 	t.Parallel()
 	s, c := service(t)

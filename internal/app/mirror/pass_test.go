@@ -396,6 +396,7 @@ func TestPassLiteExports(t *testing.T) {
 	}
 }
 
+// TestWholeLibraryEmptyRoot pins that a pass refuses to mirror an empty cloud root over a whole-library folder, even with ForceDelete.
 func TestWholeLibraryEmptyRoot(t *testing.T) {
 	t.Parallel()
 	f := setup(t, false, porttest.Doc{ID: "d1aaaaaa", Name: "A", Ext: "pdf"})

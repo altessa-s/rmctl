@@ -91,6 +91,7 @@ func TestIntegration_RegisterWriteReadNotify(t *testing.T) {
 	}
 }
 
+// TestIntegration_FirstImport pins that a first import from a never-synced or empty cloud yields an empty root.
 func TestIntegration_FirstImport(t *testing.T) {
 	t.Parallel()
 	for name, gen := range map[string]int64{"never synced": 0, "empty index": 1} {

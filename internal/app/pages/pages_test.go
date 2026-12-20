@@ -710,6 +710,7 @@ func TestReadPagesRejectsUnknownPolicy(t *testing.T) {
 	}
 }
 
+// TestContainsCanonicalText pins that Contains matches paragraph and highlight text regardless of Unicode normalization form and case.
 func TestContainsCanonicalText(t *testing.T) {
 	t.Parallel()
 	for stored, query := range map[string]string{"Café": "CAFE\u0301", "Cafe\u0301": "CAFÉ"} {
