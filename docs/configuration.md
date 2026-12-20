@@ -13,13 +13,13 @@ Every profile keeps its own cache under `<user cache dir>/rmctl/<profile>/` (`RM
 
 A budget of `0` is no limit: that profile's cache never evicts, and `sync` never refuses for its size. It does not turn the cache off; `--no-cache` does.
 
-Everything kept is addressed by its content, so nothing goes stale and nothing needs invalidating:
+Schema 3 lets an entry's size change without changing the node hash. When the generation changes, rmctl rechecks a node-hashed root. When a record's size changes, it fetches the document index again. Older cached indexes still work offline. On the first online read after upgrading, rmctl fetches each older schema 3 index once because the cache lacks the root generation or document size. Schema 1 indexes remain reusable because their hashes cover the complete index bytes.
 
-- **A read asks the cloud one question when the library has not changed:** the root's hash and generation. With the same root as last time, the tree is built from disk; with another, only the indexes and files whose hash the cache lacks are fetched.
+- **A read asks the cloud one question when the library has not changed:** the root's hash and generation. With the same root and a warm cache, the tree is built from disk.
 - **A write** (`put`, `mkdir`, `mv`, `trash`, `restore`, `rm`, import, `unmark`) always reads the live root and commits with the usual conflict replay; the indexes and files it writes go into the cache.
 - **A TTL** (`ttl` in config.toml, or `RMCTL_CACHE_TTL`, a Go duration; 0, the default, is off) lets a read trust a root the cloud confirmed less than that long ago, without asking. Writes ignore it.
 - **`--offline`** makes no request at all. `ls`, `tree`, `stat`, `find`, `du`, `dupes`, `text`, `highlights`, `debug page`, `debug sweep`, `rmdoc`, `secrets status` and `debug cache` read the last known root and its indexes from the cache, and so do `get`, `export`, `mget`, `backup`, `render` and `open` of a cloud document, with the files `sync --files` left there; anything missing is an error that names it (exit 1). A root older than a day draws a warning. `profile ls`, `profile info` and `profile del` (without `--revoke`) run offline too, from what this machine keeps. Every other command, `sync` among them, refuses to run offline (exit 2).
-- **Every file is read through the cache first**, online too: a file the cache holds is never downloaded again, since its hash names its bytes. A download is not kept, except by `sync`, so a large original read once does not push out what every read uses.
+- **Every file is read through the cache first**, online too: reads of metadata, content and pages reuse the cached bytes when the hash matches and the declared size is zero (unknown) or matches the cached length. A download is not kept, except by `sync`, so a large original read once does not push out what every read uses.
 - **`--no-cache`** neither reads nor writes the cache, for debugging; `sync` refuses it.
 
 ### sync
