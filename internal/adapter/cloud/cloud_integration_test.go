@@ -13,9 +13,13 @@ import (
 	"time"
 
 	"github.com/altessa-s/rmctl/internal/adapter/cloud"
+	"github.com/altessa-s/rmctl/internal/adapter/localfs"
+	"github.com/altessa-s/rmctl/internal/app/library"
+	"github.com/altessa-s/rmctl/internal/app/write"
 	"github.com/altessa-s/rmctl/internal/clouddouble"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
+	"github.com/altessa-s/rmctl/internal/porttest"
 )
 
 // TestIntegration_RegisterWriteReadNotify runs the adapter end to end on a
@@ -84,5 +88,61 @@ func TestIntegration_RegisterWriteReadNotify(t *testing.T) {
 	cancel()
 	if err := <-listening; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestIntegration_FirstImport(t *testing.T) {
+	t.Parallel()
+	for name, gen := range map[string]int64{"never synced": 0, "empty index": 1} {
+		t.Run(name, func(t *testing.T) {
+			double := clouddouble.New(t)
+			if gen == 0 {
+				double.Empty()
+			}
+			c := cloud.New(double.Client(t, clouddouble.NewStore()))
+			ctx := t.Context()
+			if err := c.Register(ctx, clouddouble.ValidCode); err != nil {
+				t.Fatal(err)
+			}
+			base, err := c.Root(ctx)
+			if err != nil || base.Generation != gen || (base.Hash == "") != (gen == 0) || len(base.Records) != 0 {
+				t.Fatalf("initial root: %+v %v", base, err)
+			}
+			const id = "a0000000-0000-4000-8000-000000000001"
+			const content = `{"fileType":"notebook","pages":["p1"]}`
+			files := porttest.NewMemFiles()
+			arc := porttest.NewArchiver(files)
+			data, err := arc.Pack([]domain.ArchiveFile{
+				{Name: id + ".metadata", Data: []byte(`{"type":"DocumentType","visibleName":"Notes"}`)},
+				{Name: id + ".content", Data: []byte(content)},
+				{Name: id + "/p1.rm", Data: []byte("ink")},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			files.Write("notes.rmdoc", data)
+			writer := write.New(library.New(c, c, c), c, c, localfs.New(), porttest.PDF{}, arc, porttest.NewIDs("new"), porttest.NewClock(porttest.Epoch))
+			if _, err = writer.Import(ctx, "notes.rmdoc", "/"); err != nil {
+				t.Fatal(err)
+			}
+			tree, state, err := library.New(c, c, c).Load(ctx)
+			if err != nil || state.Generation != gen+1 || len(state.Records) != 1 || tree.Len() != 1 {
+				t.Fatalf("%+v %v", state, err)
+			}
+			it, ok := tree.Get(id)
+			if !ok || it.Name != "Notes" {
+				t.Fatalf("%+v", it)
+			}
+			for ext, want := range map[string]string{"content": content, "rm": "ink"} {
+				file, found := it.File(ext)
+				if !found {
+					t.Fatalf("missing %s", ext)
+				}
+				got, err := c.Read(ctx, file)
+				if err != nil || string(got) != want {
+					t.Fatalf("%s: %q %v", ext, got, err)
+				}
+			}
+		})
 	}
 }
