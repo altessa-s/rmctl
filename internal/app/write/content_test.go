@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/altessa-s/rmctl/internal/app/library"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
 	"github.com/altessa-s/rmctl/internal/porttest"
@@ -283,5 +284,75 @@ func TestContentOnlyReplayKeepsTheAnnouncedIDs(t *testing.T) {
 		if strings.Contains(file.Name, "/p1.") || strings.Contains(file.Name, "/p2.") {
 			t.Fatalf("%s is filed under an old identifier", file.Name)
 		}
+	}
+}
+
+func tabletUpdate(t *testing.T, f fixture, it domain.Item, updates ...domain.File) {
+	t.Helper()
+	files := it.Files
+	for _, file := range updates {
+		files = library.ReplaceFile(files, file)
+	}
+	rec, err := f.c.PutIndex(t.Context(), it.ID, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, ok := library.Replace(f.c.Records(), rec)
+	if !ok {
+		t.Fatal("document disappeared")
+	}
+	f.c.SetRoot(records)
+}
+
+func TestContentOnlyReplayKeepsNewInk(t *testing.T) {
+	t.Parallel()
+	f := setup(t)
+	before := annotated(t, f)
+	const ink = "ink on page one plus a new stroke"
+	f.c.Conflicts = 1
+	f.c.OnConflict = func() {
+		tabletUpdate(t, f, before, f.c.Put("d9aaaaaa/p1.rm", []byte(ink)))
+	}
+	_, plan, err := putContent(t, f, newPDF(f, 3), port.PutOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := tree(t, f).Get(before.ID)
+	if got := blobOf(t, f, after, domain.PageFileName(before.ID, plan.IDMap["p1"])); got != ink || f.c.Count("CommitRoot") != 2 {
+		t.Fatalf("ink after replay: %q, calls %v", got, f.c.Calls())
+	}
+}
+
+func TestContentOnlyInsertedPage(t *testing.T) {
+	t.Parallel()
+	for name, layout := range map[string]string{
+		"pages": `"formatVersion":1,"pages":["p1","ins","p2"],"redirectionPageMap":[0,-1,1]`,
+		"cPages": `"formatVersion":2,"cPages":{"pages":[{"id":"p1","idx":{"value":"ba"},"redir":{"value":0}},` +
+			`{"id":"ins","idx":{"value":"bb"},"redir":{"value":-1}},{"id":"p2","idx":{"value":"bc"},"redir":{"value":1}}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			before := annotated(t, f)
+			content := `{"fileType":"pdf","pageCount":3,"originalPageCount":2,` + layout + "}"
+			tabletUpdate(t, f, before, f.c.Put("d9aaaaaa.content", []byte(content)), f.c.Put("d9aaaaaa/ins.rm", []byte("inserted ink")))
+			it, plan, err := putContent(t, f, newPDF(f, 3), port.PutOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pages, err := domain.ContentPages([]byte(blobOf(t, f, it, "d9aaaaaa.content")))
+			if err != nil || len(pages) != 4 || pages[3].Original != 2 || pages[3].ID == "" || plan.Appended != 1 {
+				t.Fatalf("%v %+v %v", pages, plan, err)
+			}
+			for i, old := range []string{"p1", "ins", "p2"} {
+				p := pages[i]
+				ink := blobOf(t, f, it, domain.PageFileName(it.ID, p.ID))
+				if p.ID != plan.IDMap[old] || p.ID == pages[3].ID || p.Original != []int{0, -1, 1}[i] || ink != []string{"ink on page one", "inserted ink", "ink on page two"}[i] {
+					t.Fatalf("%s became %v with %q", old, p, ink)
+				}
+			}
+			if highlights(it) != highlights(before) || blobOf(t, f, it, "d9aaaaaa.highlights/"+pages[2].ID+".json") == "" {
+				t.Fatal("highlight did not follow p2")
+			}
+		})
 	}
 }

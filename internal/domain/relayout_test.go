@@ -284,3 +284,29 @@ func TestRenamedPageFile(t *testing.T) {
 		}
 	}
 }
+
+func TestExtendAroundInsertedPage(t *testing.T) {
+	t.Parallel()
+	for _, content := range []string{
+		`{"pages":["a","ins","b"],"redirectionPageMap":[0,-1,1]}`,
+		`{"cPages":{"pages":[{"id":"a","idx":{"value":"ba"},"redir":{"value":0}},{"id":"ins","idx":{"value":"bb"},"redir":{"value":-1}},` +
+			`{"id":"b","idx":{"value":"bc"},"redir":{"value":1}}]}}`,
+	} {
+		old, err := domain.ContentPages([]byte(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := domain.PlanRelayout(old, 3, newIDs("n"))
+		if got := fmt.Sprint(r.Pages()); got != "[{n1 0 a} {n2 -1 ins} {n3 1 b} {n4 2}]" {
+			t.Fatal(got)
+		}
+		data, err := domain.RelaidContent([]byte(content), r, 100, "n1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages, err := domain.ContentPages(data)
+		if err != nil || fmt.Sprint(pages) != "[{n1 0} {n2 -1} {n3 1} {n4 2}]" {
+			t.Fatalf("%s: %v %v", data, pages, err)
+		}
+	}
+}
