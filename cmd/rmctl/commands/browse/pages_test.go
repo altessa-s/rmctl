@@ -47,15 +47,21 @@ func notebook() port.DocumentText {
 	}
 }
 
+// TestTextFormats pins the text command output in text, markdown and json formats for selected
+// pages, against golden files.
 func TestTextFormats(t *testing.T) {
 	t.Parallel()
+
 	for _, format := range []string{"text", "markdown", "json"} {
 		f := &clitest.Fake{Document: notebook()}
+
 		r := run(t, f, "text", "/Notes", "--page", "1,2", "--page", " ", "--format", format)
 		if r.Code != cliutil.CodeOK {
 			t.Fatalf("%s: %d %v", format, r.Code, r.Error)
 		}
+
 		clitest.Golden(t, "text-"+format, r.Out)
+
 		if got := f.Calls(); !slices.Equal(got, []string{"Pages /Notes 1 2"}) {
 			t.Fatalf("%s: calls %v", format, got)
 		}
@@ -67,66 +73,88 @@ func TestTextFormats(t *testing.T) {
 	}
 }
 
+// TestHighlightsFormats pins the highlights command output in text, markdown and json formats
+// against golden files.
 func TestHighlightsFormats(t *testing.T) {
 	t.Parallel()
+
 	for _, format := range []string{"text", "markdown", "json"} {
 		r := run(t, &clitest.Fake{Document: notebook()}, "highlights", "/Notes", "--format", format)
 		if r.Code != cliutil.CodeOK {
 			t.Fatalf("%s: %d %v", format, r.Code, r.Error)
 		}
+
 		clitest.Golden(t, "highlights-"+format, r.Out)
 	}
 }
 
+// TestPagesNotes pins the stderr notes "has no typed text" and "has no highlights" for a document
+// whose pages hold none.
 func TestPagesNotes(t *testing.T) {
 	t.Parallel()
+
 	empty := port.DocumentText{Item: clitest.Item(clitest.Spec{ID: "d-x", Name: "Empty", Kind: domain.KindPDF}),
 		Pages: []domain.Page{{ID: "p", Number: 1, Paragraphs: []domain.Paragraph{{Text: "  "}}}}}
+
 	r := run(t, &clitest.Fake{Document: empty}, "text", "d-x")
 	if r.Code != cliutil.CodeOK || r.Err != "Empty has no typed text\n" || r.Out != "  \n" {
 		t.Fatalf("%d %q %q", r.Code, r.Err, r.Out)
 	}
+
 	r = run(t, &clitest.Fake{Document: empty}, "highlights", "d-x")
 	if r.Code != cliutil.CodeOK || r.Err != "Empty has no highlights\n" || r.Out != "" {
 		t.Fatalf("%d %q %q", r.Code, r.Err, r.Out)
 	}
 }
 
+// TestPagesErrors pins that unsupported page reading maps to cliutil.ErrNoPages with a rebuild
+// hint, and other errors pass through.
 func TestPagesErrors(t *testing.T) {
 	t.Parallel()
+
 	for _, cmd := range []string{"text", "highlights"} {
 		r := run(t, &clitest.Fake{PagesErr: domain.ErrPagesUnsupported}, cmd, "d-x")
 		if r.Code != cliutil.CodeError || !errors.Is(r.Error, cliutil.ErrNoPages) ||
 			r.Error.Error() != cmd+": this build reads no pages: rebuild with cgo and a C23 compiler" {
 			t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 		}
+
 		r = run(t, &clitest.Fake{PagesErr: domain.ErrNotFound}, cmd, "d-x")
 		if r.Code != cliutil.CodeError || !errors.Is(r.Error, domain.ErrNotFound) {
 			t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 		}
+
 		r = run(t, &clitest.Fake{Err: port.ErrNotRegistered}, cmd, "d-x")
 		if r.Code != cliutil.CodeNotRegistered {
 			t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 		}
+
 		if r = run(t, &clitest.Fake{}, cmd, "d-x", "--format", "pdf"); r.Code != cliutil.CodeUsage {
 			t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 		}
+
 		if r = run(t, &clitest.Fake{}, cmd); r.Code != cliutil.CodeUsage {
 			t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 		}
+
 		if r = clitest.Exec(t, cliutil.Services{}, clitest.Options{}, Commands, cmd, "d-x"); !errors.Is(r.Error, cliutil.ErrNoService) {
 			t.Fatalf("%s: %v", cmd, r.Error)
 		}
 	}
 }
 
+// TestFindText pins that find --text sends the search text to the service and reports ErrNoPages
+// when page reading is unsupported.
 func TestFindText(t *testing.T) {
 	t.Parallel()
+
 	f := &clitest.Fake{}
+
 	r := run(t, f, "find", "--text", "quarterly report")
 	if r.Code != cliutil.CodeOK || len(f.Calls()) != 1 || !strings.HasSuffix(f.Calls()[0], " quarterly report") {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
 	}
+
 	r = run(t, &clitest.Fake{Err: domain.ErrPagesUnsupported}, "find", "--text", "x")
 	if !errors.Is(r.Error, cliutil.ErrNoPages) {
 		t.Fatal(r.Error)
@@ -138,8 +166,11 @@ func TestFindText(t *testing.T) {
 	}
 }
 
+// TestStyleNames pins the name StyleName gives each paragraph style, with an unknown value reading
+// as plain.
 func TestStyleNames(t *testing.T) {
 	t.Parallel()
+
 	for style, want := range map[domain.ParagraphStyle]string{
 		domain.StylePlain: "plain", domain.StyleHeading: "heading", domain.StyleBold: "bold", domain.StyleBullet: "bullet",
 		domain.StyleBulletNested: "bullet-nested", domain.StyleCheckbox: "checkbox", domain.StyleCheckboxDone: "checkbox-done",
@@ -152,6 +183,8 @@ func TestStyleNames(t *testing.T) {
 	}
 }
 
+// FuzzMarkdown checks that Markdown keeps the text of every paragraph for any style value and
+// always emits the page headings and a trailing newline.
 func FuzzMarkdown(f *testing.F) {
 	f.Add("Heading", 2, "item", 4, "x\ny", 10)
 	f.Add("", 1, "**", 3, "- [ ]", 6)
@@ -169,12 +202,15 @@ func FuzzMarkdown(f *testing.F) {
 				t.Fatalf("lost %q in %q", p.Text, md)
 			}
 		}
+
 		if !strings.Contains(md, "## Page 2") || !strings.HasSuffix(md, "\n") {
 			t.Fatalf("%q", md)
 		}
 	})
 }
 
+// BenchmarkRenderText measures plain text, markdown and json rendering of 500 pages of 30
+// paragraphs.
 func BenchmarkRenderText(b *testing.B) {
 	pages := make([]domain.Page, 500)
 	for i := range pages {
@@ -185,7 +221,9 @@ func BenchmarkRenderText(b *testing.B) {
 			})
 		}
 	}
+
 	doc := port.DocumentText{Pages: pages}
+
 	for name, render := range map[string]func() string{
 		"text":     func() string { return PlainText(pages) },
 		"markdown": func() string { return Markdown(pages) },
@@ -193,6 +231,7 @@ func BenchmarkRenderText(b *testing.B) {
 	} {
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()
+
 			for b.Loop() {
 				if render() == "" {
 					b.Fatal("empty")
@@ -206,34 +245,44 @@ func BenchmarkRenderText(b *testing.B) {
 // reaches it only as json, and a table or plain format leaves it text.
 func TestTextKeepsItsOwnFormat(t *testing.T) {
 	t.Parallel()
+
 	exec := func(env map[string]string, args ...string) clitest.Result {
 		return clitest.Exec(t, (&clitest.Fake{Document: notebook()}).Services(), clitest.Options{Env: env, OutTerminal: true}, Commands, args...)
 	}
+
 	md := exec(nil, "text", "/Notes", "--format", "markdown")
 	if md.Code != 0 || !strings.HasPrefix(md.Out, "## Page 1") {
 		t.Fatalf("%d %v %q", md.Code, md.Error, md.Out)
 	}
+
 	if r := exec(map[string]string{"RMCTL_FORMAT": "json"}, "text", "/Notes"); r.Code != 0 || !strings.HasPrefix(r.Out, "{") {
 		t.Fatalf("%q", r.Out)
 	}
+
 	if r := exec(map[string]string{"RMCTL_FORMAT": "json"}, "text", "/Notes", "--format", "markdown"); r.Out != md.Out {
 		t.Fatalf("its own flag loses to the environment: %q", r.Out)
 	}
+
 	if r := exec(map[string]string{"RMCTL_FORMAT": "table"}, "text", "/Notes"); r.Code != 0 || !strings.HasPrefix(r.Out, "Page 1") {
 		t.Fatalf("%q", r.Out)
 	}
 }
 
+// TestUnreadablePageFlag pins that an unknown --unreadable-pages value is a usage error and that
+// completion offers placeholder, blank and strict.
 func TestUnreadablePageFlag(t *testing.T) {
 	t.Parallel()
+
 	for _, cmd := range []string{"text", "highlights"} {
 		for _, value := range []string{"", "skip"} {
 			r := run(t, &clitest.Fake{}, cmd, "/Notes", "--unreadable-pages", value)
+
 			want := fmt.Sprintf("%s: unknown --unreadable-pages %q: use placeholder, blank or strict", cmd, value)
 			if r.Code != cliutil.CodeUsage || r.Error.Error() != want {
 				t.Fatalf("%s: %d %v", cmd, r.Code, r.Error)
 			}
 		}
+
 		r := run(t, &clitest.Fake{}, "__complete", cmd, "/Notes", "--unreadable-pages", "")
 		if r.Out != "placeholder\nblank\nstrict\n:4\n" {
 			t.Fatalf("%s completion: %q", cmd, r.Out)

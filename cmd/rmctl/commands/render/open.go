@@ -80,30 +80,38 @@ func NewOpen(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			local := cliutil.LocalArchive(args[0])
 			if opts.Document != "" && !local {
 				return cliutil.Usagef("open: --id picks a document of a local .rmdoc archive; name a cloud document by its path or id")
 			}
+
 			v, err := cliutil.Need(cmd, env, func(s cliutil.Services) port.Viewing { return s.Viewing })
 			if err != nil {
 				return err
 			}
+
 			var report port.OpenReport
 			if local {
 				report, err = v.OpenFile(cmd.Context(), args[0], opts)
 			} else {
 				report, err = v.Open(cmd.Context(), args[0], opts)
 			}
+
 			if report.Path == "" {
 				return cliutil.PagesErr("open", err)
 			}
+
 			notes(cmd.ErrOrStderr(), "", report.RenderReport, opts.Unreadable)
+
 			if eerr := env.Emit(cmd, openResult(report)); eerr != nil {
 				return eerr
 			}
+
 			if err != nil {
 				return fmt.Errorf("open: the drawing is at %s, but it could not be shown: %w", report.Path, err)
 			}
+
 			return nil
 		},
 	}
@@ -119,6 +127,7 @@ func NewOpen(env *cliutil.Env) *cobra.Command {
 	cliutil.AddUnreadablePages(cmd)
 	fl.StringVar(&f.id, "id", "", "the document of a local archive that holds several: an id or a unique prefix")
 	completeValues(cmd)
+
 	return cmd
 }
 

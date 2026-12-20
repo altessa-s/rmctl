@@ -32,6 +32,7 @@ func New(archives port.ArchiveReader, pageReader port.PageReader) *Service {
 	case pageReader == nil:
 		panic("archives: PageReader is required")
 	}
+
 	return &Service{archives: archives, pages: pageReader}
 }
 
@@ -44,19 +45,25 @@ func (s *Service) Inspect(_ context.Context, path string) (port.ArchiveReport, e
 		return port.ArchiveReport{}, err
 	}
 	defer func() { _ = arc.Close() }()
+
 	groups := domain.GroupArchive(arc.Entries())
+
 	bodies, err := read(arc, sidecar)
 	if err != nil {
 		return port.ArchiveReport{}, fmt.Errorf("%s: %w", path, err)
 	}
+
 	report := port.ArchiveReport{Path: path}
+
 	for _, g := range groups {
 		doc := port.ArchiveDocumentReport{ID: g.ID, Entries: g.Entries}
 		if it, ok := item(g, bodies); ok {
 			doc.Name, doc.Kind = it.Name, it.Kind
 		}
+
 		report.Documents = append(report.Documents, doc)
 	}
+
 	return report, nil
 }
 
@@ -70,33 +77,43 @@ func (s *Service) Pages(ctx context.Context, path string, selected []string, pol
 		return nil, err
 	}
 	defer func() { _ = arc.Close() }()
+
 	groups := domain.GroupArchive(arc.Entries())
+
 	bodies, err := read(arc, func(e domain.ArchiveEntry) bool { return sidecar(e) || pageEntry(e) })
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+
 	fetch := func(_ context.Context, f domain.File) ([]byte, error) {
 		data, ok := bodies[f.Name]
 		if !ok {
 			return nil, fmt.Errorf("%s: %w", f.Name, fs.ErrNotExist)
 		}
+
 		return data, nil
 	}
+
 	var out []port.DocumentText
+
 	for _, g := range groups {
 		it, ok := item(g, bodies)
 		if !ok || it.Kind.IsFolder() {
 			continue
 		}
+
 		read, err := pages.ReadPages(ctx, s.pages, it, selected, fetch, pages.DefaultConcurrency, policy)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", it.Name, err)
 		}
+
 		out = append(out, port.DocumentText{Item: it, Pages: read})
 	}
+
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: %w", path, domain.ErrNotFound)
 	}
+
 	return out, nil
 }
 
@@ -118,6 +135,7 @@ func read(arc port.Archive, keep func(domain.ArchiveEntry) bool) (map[string][]b
 		bodies[e.Name] = bytes.Clone(data)
 		return nil
 	})
+
 	return bodies, err
 }
 
@@ -128,16 +146,22 @@ func item(g domain.ArchiveDocument, bodies map[string][]byte) (domain.Item, bool
 	if !ok || g.ID == "" {
 		return domain.Item{}, false
 	}
+
 	meta, err := domain.ParseMetadata(raw)
 	if err != nil {
 		return domain.Item{}, false
 	}
+
 	files := make([]domain.File, len(g.Entries))
+
 	var size int64
+
 	for i, e := range g.Entries {
 		files[i] = domain.File{Name: e.Name, Size: e.Size}
 		size += e.Size
 	}
+
 	tags := domain.ContentTags(bodies[string(g.ID)+".content"])
+
 	return domain.NewItem(domain.Record{ID: g.ID, Subfiles: len(files), Size: size}, files, meta, tags), true
 }

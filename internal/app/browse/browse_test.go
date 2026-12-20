@@ -14,8 +14,12 @@ import (
 	"github.com/altessa-s/rmctl/internal/porttest"
 )
 
+// service returns a browse service over a double cloud holding a library of two folders, four
+// documents, one trashed document and one trashed folder with a document inside, and the cloud
+// itself.
 func service(t testing.TB) (*browse.Service, *porttest.Cloud) {
 	t.Helper()
+
 	c := porttest.NewCloud()
 	c.Add(
 		porttest.Doc{ID: "f1aaaaaa", Name: "Books", Folder: true},
@@ -26,19 +30,25 @@ func service(t testing.TB) (*browse.Service, *porttest.Cloud) {
 		porttest.Doc{ID: "f3aaaaaa", Name: "Gone", Folder: true, Trashed: true},
 		porttest.Doc{ID: "d4aaaaaa", Name: "Inside gone", Parent: "f3aaaaaa", Ext: "pdf"},
 	)
+
 	return newBrowse(c), c
 }
 
+// ids returns the identifiers of items, in order.
 func ids(items []domain.Item) []domain.ItemID {
 	out := make([]domain.ItemID, len(items))
 	for i, it := range items {
 		out[i] = it.ID
 	}
+
 	return out
 }
 
+// TestList pins that List resolves the empty query, a path, an ID prefix and a document, lists the
+// trash only with all, and reports ErrNotFound for a missing path.
 func TestList(t *testing.T) {
 	t.Parallel()
+
 	s, _ := service(t)
 	for _, tc := range []struct {
 		query string
@@ -59,32 +69,42 @@ func TestList(t *testing.T) {
 			t.Errorf("%q: %v", tc.query, err)
 			continue
 		}
+
 		if got := ids(items); len(got) != len(tc.want) || (len(got) > 0 && got[0] != tc.want[0]) {
 			t.Errorf("%q all=%v: %v, want %v", tc.query, tc.all, got, tc.want)
 		}
 	}
 }
 
+// TestStat pins that Stat finds an item by ID prefix and reports ErrNotFound for the root and a
+// missing path and an AmbiguousError for a prefix shared by several items.
 func TestStat(t *testing.T) {
 	t.Parallel()
+
 	s, _ := service(t)
 	if _, it, err := s.Stat(t.Context(), "d3"); err != nil || it.Name != "Old" {
 		t.Fatalf("%v %+v", err, it)
 	}
+
 	if _, _, err := s.Stat(t.Context(), "/"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("got %v", err)
 	}
+
 	if _, _, err := s.Stat(t.Context(), "/Missing"); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("got %v", err)
 	}
+
 	var amb *domain.AmbiguousError
 	if _, _, err := s.Stat(t.Context(), "d"); !errors.As(err, &amb) {
 		t.Fatalf("got %v", err)
 	}
 }
 
+// TestFind pins how Find combines its filters (name pattern, tags, starred, folder, trash) on the
+// sample library and that a bad pattern or a document as the search folder is an error.
 func TestFind(t *testing.T) {
 	t.Parallel()
+
 	s, _ := service(t)
 	for _, tc := range []struct {
 		name string
@@ -109,25 +129,32 @@ func TestFind(t *testing.T) {
 	}
 }
 
+// TestFailures pins that a failing root read surfaces its error from List, Stat and Find.
 func TestFailures(t *testing.T) {
 	t.Parallel()
+
 	boom := errors.New("boom")
 	s, c := service(t)
+
 	c.Fail["Root"] = boom
 	if _, _, err := s.List(t.Context(), "", false); !errors.Is(err, boom) {
 		t.Fatalf("list %v", err)
 	}
+
 	if _, _, err := s.Stat(t.Context(), "x"); !errors.Is(err, boom) {
 		t.Fatalf("stat %v", err)
 	}
+
 	if _, _, err := s.Find(t.Context(), port.FindQuery{}); !errors.Is(err, boom) {
 		t.Fatalf("find %v", err)
 	}
+
 	defer func() {
 		if recover() == nil {
 			t.Fatal("no panic")
 		}
 	}()
+
 	browse.New(nil, nil)
 }
 
@@ -137,9 +164,11 @@ func FuzzList(f *testing.F) {
 	for _, q := range []string{"", "/", "/Books", "f1", "d", "/Books/Paper/x", "//", "/../Books"} {
 		f.Add(q)
 	}
+
 	s, _ := service(f)
 	f.Fuzz(func(t *testing.T, q string) {
 		_, _, err := s.List(t.Context(), q, true)
+
 		var amb *domain.AmbiguousError
 		if err != nil && !errors.Is(err, domain.ErrNotFound) && !errors.Is(err, domain.ErrNotAFolder) && !errors.As(err, &amb) {
 			t.Fatalf("%q: %v", q, err)
@@ -150,13 +179,16 @@ func FuzzList(f *testing.F) {
 // TestCanonicalListAndFind pins that List and Find match names regardless of Unicode normalization form.
 func TestCanonicalListAndFind(t *testing.T) {
 	t.Parallel()
+
 	for stored, query := range map[string]string{"Café": "Cafe\u0301", "Cafe\u0301": "Café"} {
 		s, c := service(t)
 		c.Add(porttest.Doc{ID: "d5aaaaaa", Name: stored})
+
 		_, listed, err := s.List(t.Context(), "/"+query, false)
 		if err != nil || len(listed) != 1 || listed[0].Name != stored {
 			t.Fatalf("list: %v %v", listed, err)
 		}
+
 		_, found, err := s.Find(t.Context(), port.FindQuery{Pattern: "^/" + query + "$"})
 		if err != nil || len(found) != 1 || found[0].Name != stored {
 			t.Fatalf("find: %v %v", found, err)
@@ -180,8 +212,10 @@ func TestFindCombiningMarkQuantifier(t *testing.T) {
 func TestFindStoredPath(t *testing.T) {
 	t.Parallel()
 	s, c := service(t)
+
 	const name = "Cafe\u0301"
 	c.Add(porttest.Doc{ID: "d5aaaaaa", Name: name})
+
 	_, found, err := s.Find(t.Context(), port.FindQuery{Pattern: `^/Cafe\p{M}$`})
 	if err != nil || len(found) != 1 || found[0].Name != name {
 		t.Fatalf("matches: %v %v", found, err)

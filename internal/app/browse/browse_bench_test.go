@@ -15,10 +15,12 @@ import (
 func BenchmarkFind(b *testing.B) {
 	c := porttest.NewCloud()
 	c.AddLarge(100, 100)
+
 	s := newBrowse(c)
 	if _, err := s.Tree(b.Context()); err != nil {
 		b.Fatal(err)
 	}
+
 	for _, tc := range []struct {
 		name string
 		q    port.FindQuery
@@ -29,6 +31,7 @@ func BenchmarkFind(b *testing.B) {
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()
+
 			for b.Loop() {
 				if _, _, err := s.Find(b.Context(), tc.q); err != nil {
 					b.Fatal(err)
@@ -42,11 +45,14 @@ func BenchmarkFind(b *testing.B) {
 func BenchmarkList(b *testing.B) {
 	c := porttest.NewCloud()
 	c.AddLarge(100, 100)
+
 	s := newBrowse(c)
 	if _, err := s.Tree(b.Context()); err != nil {
 		b.Fatal(err)
 	}
+
 	b.ReportAllocs()
+
 	for b.Loop() {
 		if _, _, err := s.List(b.Context(), "/Folder 7", false); err != nil {
 			b.Fatal(err)

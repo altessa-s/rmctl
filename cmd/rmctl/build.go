@@ -40,10 +40,12 @@ func build(
 	if err != nil {
 		return commands.Services{}, nil, err
 	}
+
 	dirs, err := config.SystemDirs()
 	if err != nil {
 		return commands.Services{}, nil, err
 	}
+
 	if req.Completion {
 		listing, cerr := wiring.Completion(wiring.Options{
 			Env: config.Environ(), Profile: req.Profile, Dirs: dirs, Logger: logger, NoCache: req.NoCache,
@@ -51,8 +53,10 @@ func build(
 		if cerr != nil {
 			return commands.Services{}, nil, cerr
 		}
+
 		return commands.Services{Completion: listing}, func() error { return nil }, nil
 	}
+
 	svc, err := wiring.Build(wiring.Options{
 		Env:      config.Environ(),
 		Profile:  req.Profile,
@@ -72,6 +76,7 @@ func build(
 	if err != nil {
 		return commands.Services{}, nil, err
 	}
+
 	return commands.Services{
 		Account:   svc.Account,
 		Browser:   svc.Browser,

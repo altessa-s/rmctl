@@ -71,6 +71,7 @@ func New(
 	case renderer == nil:
 		panic("render: Renderer is required")
 	}
+
 	return &Service{lib: lib, blobs: blobs, files: files, reader: reader, writer: writer, renderer: renderer}
 }
 
@@ -84,62 +85,81 @@ func Normalized(opts port.RenderOptions) (port.RenderOptions, error) {
 	if opts.Page < 0 {
 		return opts, fmt.Errorf("%w: page %d: pages count from 1", ErrBadOptions, opts.Page)
 	}
+
 	opts, err := pageOptions(opts)
 	if err != nil {
 		return opts, err
 	}
+
 	opts.Format = format(opts)
 	if !slices.Contains([]port.Format{port.FormatPDF, port.FormatPNG, port.FormatJPEG, port.FormatSVG}, opts.Format) {
 		return opts, fmt.Errorf("%w: unknown format %q", ErrBadOptions, opts.Format)
 	}
+
 	if opts.Quality != 0 && opts.Format != port.FormatJPEG {
 		return opts, fmt.Errorf("%w: a quality is for a page drawn as a JPEG", ErrBadOptions)
 	}
+
 	if opts.Quality < 0 || opts.Quality > MaxQuality {
 		return opts, fmt.Errorf("%w: quality %d is outside [1, %d]", ErrBadOptions, opts.Quality, MaxQuality)
 	}
+
 	if opts.Format == port.FormatPDF {
 		if opts.Page != 0 {
 			return opts, fmt.Errorf("%w: a page is drawn as an image: png, jpg or svg", ErrBadOptions)
 		}
+
 		if opts.Scale != 0 {
 			return opts, fmt.Errorf("%w: a scale is for a page drawn as a PNG or a JPEG", ErrBadOptions)
 		}
+
 		if opts.Mode == "" {
 			opts.Mode = port.PDFFresh
 		}
+
 		if !slices.Contains([]port.PDFMode{port.PDFFresh, port.PDFPreserving, port.PDFRecomposed}, opts.Mode) {
 			return opts, fmt.Errorf("%w: unknown PDF mode %q", ErrBadOptions, opts.Mode)
 		}
+
 		if opts.Grain == "" {
 			opts.Grain = port.PDFGrainMask
 		}
+
 		if !slices.Contains([]port.PDFGrain{port.PDFGrainMask, port.PDFGrainGroup}, opts.Grain) {
 			return opts, fmt.Errorf("%w: unknown PDF grain %q", ErrBadOptions, opts.Grain)
 		}
+
 		return opts, nil
 	}
+
 	if opts.Page == 0 {
 		return opts, fmt.Errorf("%w: a %s is of one page: name it", ErrBadOptions, opts.Format)
 	}
+
 	if opts.Mode != "" {
 		return opts, fmt.Errorf("%w: a PDF mode is for a whole document drawn as a PDF", ErrBadOptions)
 	}
+
 	if opts.Grain != "" {
 		return opts, fmt.Errorf("%w: a PDF grain is for a whole document drawn as a PDF", ErrBadOptions)
 	}
+
 	if opts.Format == port.FormatSVG {
 		if opts.Scale != 0 {
 			return opts, fmt.Errorf("%w: a scale is for a page drawn as a PNG or a JPEG", ErrBadOptions)
 		}
+
 		return opts, nil
 	}
+
 	if opts.Scale == 0 {
 		opts.Scale = DefaultScale
 	}
+
 	if opts.Scale < 0 || opts.Scale > MaxScale {
 		return opts, fmt.Errorf("%w: scale %g is outside (0, %g]", ErrBadOptions, opts.Scale, MaxScale)
 	}
+
 	return opts, nil
 }
 
@@ -150,15 +170,19 @@ func pageOptions(opts port.RenderOptions) (port.RenderOptions, error) {
 	if opts.Paper == "" {
 		opts.Paper = port.PaperA4
 	}
+
 	if !slices.Contains([]port.Paper{port.PaperA4, port.PaperLetter, port.PaperTablet}, opts.Paper) {
 		return opts, fmt.Errorf("%w: unknown paper %q", ErrBadOptions, opts.Paper)
 	}
+
 	if opts.Unreadable == "" {
 		opts.Unreadable = port.UnreadablePlaceholder
 	}
+
 	if err := opts.Unreadable.Validate(); err != nil {
 		return opts, fmt.Errorf("%w: %w", ErrBadOptions, err)
 	}
+
 	return opts, nil
 }
 
@@ -187,9 +211,11 @@ func FileName(name string, opts port.RenderOptions) string {
 			break
 		}
 	}
+
 	if f := format(opts); f != port.FormatPDF {
 		return fmt.Sprintf("%s-p%d.%s", base, opts.Page, f)
 	}
+
 	return base + "-rendered.pdf"
 }
 
@@ -201,23 +227,28 @@ func (s *Service) Render(ctx context.Context, query, dest string, opts port.Rend
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	it, err := s.document(ctx, query)
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	for _, f := range it.Files {
 		if cerr := s.writer.CheckName(f.Name); cerr != nil {
 			return port.RenderReport{}, fmt.Errorf("%s: %w", it.Name, cerr)
 		}
 	}
+
 	path, err := fetch.Destination(s.files, dest, FileName(it.Name, opts))
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	archive, err := s.download(ctx, it, opts.DownloadProgress)
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	return s.draw(ctx, archive, it, path, opts)
 }
 
@@ -227,18 +258,22 @@ func (s *Service) RenderFile(ctx context.Context, local, dest string, opts port.
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	it, err := s.archived(local, opts.Document)
 	if err != nil {
 		return port.RenderReport{}, fmt.Errorf("%s: %w", local, err)
 	}
+
 	path, err := fetch.Destination(s.files, dest, FileName(it.Name, opts))
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	archive, err := s.readAll(local)
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	return s.draw(ctx, archive, it, path, opts)
 }
 
@@ -248,6 +283,7 @@ func (s *Service) ready(opts port.RenderOptions) (port.RenderOptions, error) {
 	if err != nil {
 		return opts, err
 	}
+
 	return opts, s.renderer.Available()
 }
 
@@ -256,17 +292,21 @@ func (s *Service) ready(opts port.RenderOptions) (port.RenderOptions, error) {
 // which takes its place only once the drawing has succeeded.
 func (s *Service) draw(ctx context.Context, archive []byte, it domain.Item, path string, opts port.RenderOptions) (port.RenderReport, error) {
 	var report port.RenderReport
+
 	err := s.files.Produce(ctx, path, func(w io.Writer) error {
 		var rerr error
 		if report, rerr = s.renderer.Render(ctx, archive, it.ID, opts, w); rerr != nil {
 			return fmt.Errorf("%s: %w", it.Name, rerr)
 		}
+
 		return nil
 	})
 	if err != nil {
 		return port.RenderReport{}, err
 	}
+
 	report.Path = path
+
 	return report, nil
 }
 
@@ -276,6 +316,7 @@ func (s *Service) document(ctx context.Context, query string) (domain.Item, erro
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	it, found, err := tree.Resolve(query, true)
 	switch {
 	case err != nil:
@@ -285,6 +326,7 @@ func (s *Service) document(ctx context.Context, query string) (domain.Item, erro
 	case it.Kind.IsFolder():
 		return domain.Item{}, fmt.Errorf("%s: %w", it.Name, ErrFolder)
 	}
+
 	return it, nil
 }
 
@@ -300,6 +342,7 @@ func (s *Service) download(ctx context.Context, it domain.Item, progress port.Pr
 			err = errors.Join(err, fmt.Errorf("remove the staging directory %s: %w", stage, rerr))
 		}
 	}()
+
 	archive, _, err := fetch.Pack(ctx, s.blobs, s.files, s.writer, []domain.Item{it}, stage, func(p port.SyncProgress) {
 		if progress != nil {
 			progress(p.Bytes, p.BytesTotal)
@@ -308,6 +351,7 @@ func (s *Service) download(ctx context.Context, it domain.Item, progress port.Pr
 	if err != nil {
 		return nil, err
 	}
+
 	return s.readAll(archive)
 }
 
@@ -318,6 +362,7 @@ func (s *Service) readAll(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = r.Close() }()
+
 	return io.ReadAll(r)
 }
 
@@ -330,8 +375,10 @@ func (s *Service) archived(path, want string) (domain.Item, error) {
 		return domain.Item{}, err
 	}
 	defer func() { _ = arc.Close() }()
+
 	groups := domain.GroupArchive(arc.Entries())
 	metadata := map[string][]byte{}
+
 	err = arc.Read(func(e domain.ArchiveEntry) bool { return e.Name == string(e.DocumentID)+".metadata" },
 		func(e domain.ArchiveEntry, data []byte) error {
 			metadata[e.Name] = slices.Clone(data)
@@ -340,18 +387,23 @@ func (s *Service) archived(path, want string) (domain.Item, error) {
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	var docs []domain.Item
+
 	for _, g := range groups {
 		raw, ok := metadata[string(g.ID)+".metadata"]
 		if !ok || g.ID == "" {
 			continue
 		}
+
 		meta, merr := domain.ParseMetadata(raw)
 		if merr != nil || meta.Type() == domain.TypeCollection {
 			continue
 		}
+
 		docs = append(docs, domain.Item{ID: g.ID, Name: meta.VisibleName()})
 	}
+
 	return pick(docs, want)
 }
 
@@ -368,18 +420,23 @@ func pick(docs []domain.Item, want string) (domain.Item, error) {
 			for i, d := range docs {
 				names[i] = string(d.ID)
 			}
+
 			return domain.Item{}, fmt.Errorf("%w: %s", ErrSeveralDocuments, strings.Join(names, ", "))
 		}
 	}
+
 	var found []domain.Item
+
 	for _, d := range docs {
 		if string(d.ID) == want {
 			return d, nil
 		}
+
 		if strings.HasPrefix(string(d.ID), want) {
 			found = append(found, d)
 		}
 	}
+
 	switch len(found) {
 	case 0:
 		return domain.Item{}, fmt.Errorf("%s: %w", want, domain.ErrNotFound)

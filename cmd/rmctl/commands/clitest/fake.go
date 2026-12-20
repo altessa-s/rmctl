@@ -131,89 +131,113 @@ func (f *Fake) Services() cliutil.Services {
 func (f *Fake) Calls() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	return slices.Clone(f.calls)
 }
 
+// record notes a call of method with args and returns the error configured for it.
 func (f *Fake) record(method string, args ...string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
 	f.calls = append(f.calls, strings.TrimSpace(method+" "+strings.Join(args, " ")))
+
 	return f.Err
 }
 
+// tree returns the library tree the fake serves.
 func (f *Fake) tree() *domain.Tree {
 	if f.Library == nil {
 		return Library()
 	}
+
 	return f.Library
 }
 
+// progress reports the canned progress of a transfer to p.
 func (f *Fake) progress(p port.Progress) {
 	if p != nil && f.Progress[1] != 0 {
 		p(f.Progress[0], f.Progress[1])
 	}
 }
 
+// opt returns name when b is set, and an empty string otherwise.
 func opt(b bool, name string) string {
 	if b {
 		return name
 	}
+
 	return ""
 }
 
 // Account.
 
+// Register records the call and succeeds.
 func (f *Fake) Register(_ context.Context, code string, replace bool) error {
 	return f.record("Register", code, opt(replace, "replace"))
 }
 
+// Logout records the call and succeeds.
 func (f *Fake) Logout(_ context.Context, revoke bool) error {
 	return f.record("Logout", opt(revoke, "revoke"))
 }
 
+// Info records the call and returns the canned account information.
 func (f *Fake) Info(context.Context) (port.AccountInfo, error) {
 	return f.AccountInfo, f.record("Info")
 }
 
 // Browser.
 
+// Tree records the call and returns the library tree.
 func (f *Fake) Tree(context.Context) (*domain.Tree, error) {
 	if err := f.record("Tree"); err != nil {
 		return nil, err
 	}
+
 	return f.tree(), nil
 }
 
+// List records the call and returns the items that query selects.
 func (f *Fake) List(_ context.Context, query string, all bool) (*domain.Tree, []domain.Item, error) {
 	if err := f.record("List", query, opt(all, "all")); err != nil {
 		return nil, nil, err
 	}
+
 	t := f.tree()
 	if query == "/" {
 		return t, t.Children(domain.RootID, all), nil
 	}
+
 	it, found, err := t.Resolve(query, all)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	if !found {
 		return t, t.Children(domain.RootID, all), nil
 	}
+
 	if !it.Kind.IsFolder() {
 		return t, []domain.Item{it}, nil
 	}
+
 	return t, t.Children(it.ID, all), nil
 }
 
+// Stat records the call and returns the item that query names.
 func (f *Fake) Stat(_ context.Context, query string) (*domain.Tree, domain.Item, error) {
 	if err := f.record("Stat", query); err != nil {
 		return nil, domain.Item{}, err
 	}
+
 	t := f.tree()
+
 	it, found, err := t.Resolve(query, true)
 	if err == nil && !found {
 		err = domain.ErrNotFound
 	}
+
 	return t, it, err
 }
 
@@ -223,7 +247,9 @@ func (f *Fake) Usage(_ context.Context, query string, depth int, all bool) (*dom
 	if err := f.record("Usage", query, strconv.Itoa(depth), opt(all, "all")); err != nil {
 		return nil, domain.Usage{}, err
 	}
+
 	tree := f.tree()
+
 	return tree, tree.Usage(f.folder(query), depth, all), nil
 }
 
@@ -232,46 +258,60 @@ func (f *Fake) Duplicates(_ context.Context, query string, all bool) (*domain.Tr
 	if err := f.record("Duplicates", query, opt(all, "all")); err != nil {
 		return nil, nil, err
 	}
+
 	tree := f.tree()
+
 	return tree, tree.Duplicates(f.folder(query), all), nil
 }
 
+// folder resolves query to the ID of a folder of the tree.
 func (f *Fake) folder(query string) domain.ItemID {
 	if query == "" || query == "/" {
 		return domain.RootID
 	}
+
 	return domain.ItemID(query)
 }
 
+// Find records the call and returns the items that match q.
 func (f *Fake) Find(_ context.Context, q port.FindQuery) (*domain.Tree, []domain.Item, error) {
 	if err := f.record("Find", q.Pattern, strings.Join(q.Tags, ","), opt(q.Starred, "starred"), q.Under, opt(q.All, "all"), q.Text); err != nil {
 		return nil, nil, err
 	}
+
 	t := f.tree()
+
 	re, err := regexp.Compile(q.Pattern)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	var out []domain.Item
+
 	for _, it := range t.Items() {
 		if (!q.All && t.IsTrashed(it.ID)) || (q.Starred && !it.Pinned) || !re.MatchString(t.Path(it.ID)) {
 			continue
 		}
+
 		out = append(out, it)
 	}
+
 	return t, out, nil
 }
 
 // Fetcher.
 
+// Get records the call and returns the path the download would have.
 func (f *Fake) Get(_ context.Context, query, dest string, progress port.Progress) (string, error) {
 	f.progress(progress)
 	return f.answerPath(dest), f.record("Get", query, dest)
 }
 
+// Export records the call and returns the canned export progress.
 func (f *Fake) Export(_ context.Context, queries []string, dest string, progress func(port.SyncProgress)) (port.ExportReport, error) {
 	f.transfer(progress)
 	err := f.record("Export", append(slices.Clone(queries), dest)...)
+
 	return port.ExportReport{Path: f.answerPath(dest), Documents: len(queries), Files: filesPerDocument * len(queries)}, err
 }
 
@@ -284,12 +324,15 @@ func (f *Fake) Import(_ context.Context, local, dest string) ([]port.ImportedDoc
 	if err := f.record("Import", local, dest); err != nil {
 		return nil, err
 	}
+
 	if f.ArchiveErr != nil {
 		return nil, f.ArchiveErr
 	}
+
 	if err := f.PutErr[local]; err != nil {
 		return nil, err
 	}
+
 	return f.Imported, nil
 }
 
@@ -299,9 +342,11 @@ func (f *Fake) PlanImport(_ context.Context, local, dest string) ([]port.Importe
 	if err := f.record("PlanImport", local, dest); err != nil {
 		return nil, err
 	}
+
 	if f.ArchiveErr != nil {
 		return nil, f.ArchiveErr
 	}
+
 	return f.Imported, nil
 }
 
@@ -317,8 +362,10 @@ func (a *archivesFake) Inspect(_ context.Context, path string) (port.ArchiveRepo
 	if err := f.record("Inspect", path); err != nil {
 		return port.ArchiveReport{}, err
 	}
+
 	r := f.Inspected
 	r.Path = path
+
 	return r, f.ArchiveErr
 }
 
@@ -328,16 +375,20 @@ func (a *archivesFake) Pages(_ context.Context, path string, pages []string, _ p
 	if err := f.record("LocalPages", append([]string{path}, pages...)...); err != nil {
 		return nil, err
 	}
+
 	return f.Local, f.ArchiveErr
 }
 
+// answerPath returns the path a download to dest would end up at.
 func (f *Fake) answerPath(dest string) string {
 	if f.Path != "" {
 		return f.Path
 	}
+
 	return dest
 }
 
+// Mirror records the call and returns the canned mirror report.
 func (f *Fake) Mirror(_ context.Context, query, dir string, o port.MirrorOptions) (port.MirrorReport, error) {
 	f.transfer(o.Progress)
 	return f.Report, f.record("Mirror", query, dir, opt(o.Incremental, "incremental"), opt(o.Delete, "delete"))
@@ -350,6 +401,7 @@ func (f *Fake) Backup(_ context.Context, dir, query string, o port.BackupOptions
 		opt(o.Force, "force"), opt(o.Rescope, "rescope"), "jobs="+strconv.Itoa(o.Jobs))
 	r := f.Backed
 	r.Dir = dir
+
 	return r, err
 }
 
@@ -370,9 +422,11 @@ func (f *Fake) Folder(_ context.Context, query string) (bool, error) {
 	f.mu.Lock()
 	err := f.Err
 	f.mu.Unlock()
+
 	if err != nil {
 		return false, err
 	}
+
 	return query == "/" || slices.Contains(f.RenderFolders, query), nil
 }
 
@@ -380,14 +434,17 @@ func (f *Fake) Folder(_ context.Context, query string) (bool, error) {
 func (f *Fake) RenderTree(_ context.Context, query, dir string, o port.RenderOptions, t port.RenderTreeOptions) (port.RenderTreeReport, error) {
 	f.progress(o.DownloadProgress)
 	f.progress(o.Progress)
+
 	args := append(renderArgs(query, dir, o), opt(t.All, "all"), opt(t.Incremental, "incremental"), "jobs="+strconv.Itoa(t.Jobs))
 	if err := f.record("RenderTree", args...); err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	r := f.RenderedTree
 	if r.Dir == "" {
 		r.Dir = dir
 	}
+
 	return r, f.TreeErr
 }
 
@@ -398,10 +455,12 @@ func (f *Fake) NotesTree(_ context.Context, query, dir string, o port.NoteOption
 	if err := f.record("NotesTree", args...); err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	r := f.NotedTree
 	if r.Dir == "" {
 		r.Dir = dir
 	}
+
 	return r, f.NotesErr
 }
 
@@ -412,28 +471,36 @@ func renderArgs(from, dest string, o port.RenderOptions) []string {
 	if o.NoTemplates {
 		args = append(args, "no-template")
 	}
+
 	if o.Unreadable != "" && o.Unreadable != port.UnreadablePlaceholder {
 		args = append(args, "unreadable="+string(o.Unreadable))
 	}
+
 	if o.Document != "" {
 		args = append(args, "id="+o.Document)
 	}
+
 	return args
 }
 
+// rendered records a render call and returns the canned render report.
 func (f *Fake) rendered(method, from, dest string, o port.RenderOptions) (port.RenderReport, error) {
 	f.progress(o.DownloadProgress)
 	f.progress(o.Progress)
+
 	if err := f.record(method, renderArgs(from, dest, o)...); err != nil {
 		return port.RenderReport{}, err
 	}
+
 	if f.RenderErr != nil {
 		return port.RenderReport{}, f.RenderErr
 	}
+
 	r := f.Rendered
 	if r.Path == "" {
 		r.Path = dest
 	}
+
 	return r, nil
 }
 
@@ -444,100 +511,127 @@ func (f *Fake) RestoreBackup(_ context.Context, dir string, o port.RestoreOption
 	if !o.DryRun {
 		f.transfer(o.Progress)
 	}
+
 	args := append([]string{dir, "to=" + o.To}, o.IDs...)
 	if err := f.record("RestoreBackup", append(args, opt(o.DryRun, "dry-run"))...); err != nil {
 		return port.RestoreReport{}, err
 	}
+
 	return f.Restored, f.ArchiveErr
 }
 
+// Mkdir records the call and returns the new folder.
 func (f *Fake) Mkdir(_ context.Context, p string, parents bool) (domain.Item, error) {
 	return Item(Spec{ID: "f-new", Name: p[strings.LastIndex(p, "/")+1:], Kind: domain.KindFolder}),
 		f.record("Mkdir", p, opt(parents, "parents"))
 }
 
+// Put records the call and returns the uploaded item.
 func (f *Fake) Put(_ context.Context, local, dest string, o port.PutOptions, progress port.Progress) (domain.Item, error) {
 	f.progress(progress)
+
 	if o.Replace && o.OnReplace != nil && f.ReplaceOld.ID != "" {
 		o.OnReplace(f.ReplaceOld)
 	}
+
 	if o.ContentOnly && o.OnContentPlan != nil && f.ContentPlan != nil {
 		o.OnContentPlan(*f.ContentPlan)
 	}
+
 	args := []string{local, dest, o.Name, strings.Join(o.Tags, ","), string(o.Cover), opt(o.Replace, "replace"), opt(o.DryRun, "dry-run")}
 	if o.ContentOnly {
 		args = append(args, "content-only", opt(o.DropAnnotations, "drop"))
 	}
+
 	if o.CurrentPage > 0 {
 		args = append(args, "page="+strconv.Itoa(o.CurrentPage))
 	}
+
 	err := f.record("Put", args...)
 	if err == nil {
 		err = f.PutErr[local]
 	}
+
 	return Item(Spec{ID: "d-new", Name: "Uploaded", Kind: domain.KindPDF}), err
 }
 
+// Move records the call and returns the moved item.
 func (f *Fake) Move(_ context.Context, src, dst string) (domain.Item, error) {
 	return Item(Spec{ID: "d-paper", Name: "Paper", Kind: domain.KindPDF}), f.record("Move", src, dst)
 }
 
+// Trash records the call and returns the trashed items.
 func (f *Fake) Trash(_ context.Context, q []string) ([]domain.Item, error) {
 	return f.items(q), f.record("Trash", q...)
 }
 
+// Restore records the call and returns the restored items.
 func (f *Fake) Restore(_ context.Context, q []string, dest string) ([]domain.Item, error) {
 	args := q
 	if dest != "" {
 		args = append(slices.Clone(q), "to="+dest)
 	}
+
 	return f.items(q), f.record("Restore", args...)
 }
 
+// Remove records the call and returns the removed items.
 func (f *Fake) Remove(_ context.Context, q []string) ([]domain.Item, error) {
 	return f.items(q), f.record("Remove", q...)
 }
 
+// items resolves queries to the items of the tree.
 func (f *Fake) items(queries []string) []domain.Item {
 	var out []domain.Item
+
 	for _, q := range queries {
 		if it, found, err := f.tree().Resolve(q, true); err == nil && found {
 			out = append(out, it)
 		}
 	}
+
 	return out
 }
 
 // edited reports the items queries name as edited, or unchanged.
 func (f *Fake) edited(queries []string) []port.Edited {
 	items := f.items(queries)
+
 	out := make([]port.Edited, 0, len(items))
 	for _, it := range items {
 		out = append(out, port.Edited{Item: it, Changed: !f.Unchanged})
 	}
+
 	return out
 }
 
+// Rename records the call and returns the edited item.
 func (f *Fake) Rename(_ context.Context, query, name string) (port.Edited, error) {
 	if err := f.record("Rename", query, name); err != nil {
 		return port.Edited{}, err
 	}
+
 	out := f.edited([]string{query})
 	if len(out) == 0 {
 		return port.Edited{}, domain.ErrNotFound
 	}
+
 	out[0].Item.Name = name
+
 	return out[0], nil
 }
 
+// Pin records the call and returns the edited items.
 func (f *Fake) Pin(_ context.Context, queries []string, on bool) ([]port.Edited, error) {
 	return f.edited(queries), f.record("Pin", append([]string{strconv.FormatBool(on)}, queries...)...)
 }
 
+// Tag records the call and returns the edited items.
 func (f *Fake) Tag(_ context.Context, queries []string, add, remove []string) ([]port.Edited, error) {
 	return f.edited(queries), f.record("Tag", append([]string{"+" + strings.Join(add, ","), "-" + strings.Join(remove, ",")}, queries...)...)
 }
 
+// Upload records the call and returns the canned mirror report.
 func (f *Fake) Upload(_ context.Context, dir, dest string, o port.UploadOptions) (port.MirrorReport, error) {
 	f.transfer(o.Progress)
 	return f.Report, f.record("Upload", dir, dest, opt(o.Incremental, "incremental"))
@@ -545,46 +639,58 @@ func (f *Fake) Upload(_ context.Context, dir, dest string, o port.UploadOptions)
 
 // Watcher.
 
+// Watch records the call and delivers the canned events to on.
 func (f *Fake) Watch(ctx context.Context, on func(port.Event)) error {
 	if err := f.record("Watch"); err != nil {
 		return err
 	}
+
 	for _, e := range f.Events {
 		on(e)
 	}
+
 	if f.WatchErr != nil {
 		return f.WatchErr
 	}
+
 	<-ctx.Done()
+
 	return ctx.Err()
 }
 
 // Inspector.
 
+// Root records the call and returns the canned root state.
 func (f *Fake) Root(context.Context) (port.RootState, error) {
 	return f.RootState, f.record("Root")
 }
 
+// Blob records the call and returns the canned blob.
 func (f *Fake) Blob(_ context.Context, hash, name string) ([]byte, error) {
 	return f.BlobData, f.record("Blob", hash, name)
 }
 
+// SaveBlob records the call and returns the path the blob would be saved to.
 func (f *Fake) SaveBlob(_ context.Context, hash, name, dest string) (string, error) {
 	return dest, f.record("SaveBlob", hash, name, dest)
 }
 
+// Files records the call and returns the canned file reports.
 func (f *Fake) Files(_ context.Context, query string) (domain.Item, []port.FileReport, error) {
 	return Item(Spec{ID: query, Name: "x", Kind: domain.KindPDF}), f.Reports, f.record("Files", query)
 }
 
+// Hashes records the call and returns the canned hash reports.
 func (f *Fake) Hashes(context.Context) ([]port.HashReport, error) {
 	return f.HashList, f.record("Hashes")
 }
 
+// CheckFiles records the call and returns the canned list of damaged files.
 func (f *Fake) CheckFiles(context.Context) ([]string, error) {
 	return f.Missing, f.record("CheckFiles")
 }
 
+// Sweep records the call and returns the canned counts of what was swept.
 func (f *Fake) Sweep(context.Context) (map[string]int, error) {
 	return f.Counts, f.record("Sweep")
 }
@@ -605,34 +711,43 @@ var _ inputPorts = (*Fake)(nil)
 
 // Pages.
 
+// pagesErr records a page call and returns the error configured for it.
 func (f *Fake) pagesErr(method string, args ...string) error {
 	if err := f.record(method, args...); err != nil {
 		return err
 	}
+
 	return f.PagesErr
 }
 
+// Pages records the call and returns the canned text of the pages.
 func (f *Fake) Pages(_ context.Context, query string, pages []string, _ port.Unreadable) (port.DocumentText, error) {
 	if err := f.pagesErr("Pages", append([]string{query}, pages...)...); err != nil {
 		return port.DocumentText{}, err
 	}
+
 	return f.Document, nil
 }
 
+// Unmark records the call and returns the canned unmark report.
 func (f *Fake) Unmark(_ context.Context, query string, pages []string) (port.UnmarkReport, error) {
 	if err := f.pagesErr("Unmark", append([]string{query}, pages...)...); err != nil {
 		return port.UnmarkReport{}, err
 	}
+
 	return f.Unmarked, nil
 }
 
+// Notebook records the call and returns the created notebook.
 func (f *Fake) Notebook(_ context.Context, local, dest string, o port.NotebookOptions) (domain.Item, error) {
 	if err := f.pagesErr("Notebook", local, dest, o.Name, string(o.Device), strings.Join(o.Tags, ",")); err != nil {
 		return domain.Item{}, err
 	}
+
 	if err := f.PutErr[local]; err != nil {
 		return domain.Item{}, err
 	}
+
 	return Item(Spec{ID: "d-note", Name: NotesName, Kind: domain.KindNotebook}), nil
 }
 
@@ -642,9 +757,11 @@ func (f *Fake) PlanNotebook(_ context.Context, local, dest string, o port.Notebo
 	if err := f.pagesErr("PlanNotebook", local, dest, o.Name, string(o.Device), strings.Join(o.Tags, ",")); err != nil {
 		return domain.Item{}, err
 	}
+
 	if err := f.PutErr[local]; err != nil {
 		return domain.Item{}, err
 	}
+
 	return domain.Item{Name: NotesName, Kind: domain.KindNotebook}, nil
 }
 
@@ -660,6 +777,7 @@ func (s *secretsFake) Status(context.Context) (port.SecretsStatus, error) {
 	if err := f.record("SecretsStatus"); err != nil {
 		return port.SecretsStatus{}, err
 	}
+
 	return f.SecretsAt, f.SecretsErr
 }
 
@@ -669,6 +787,7 @@ func (s *secretsFake) Migrate(_ context.Context, to port.SecretsBackend, o port.
 	if err := f.record("Migrate", string(to), opt(o.Replace, "replace"), opt(o.SetDefault, "set-default")); err != nil {
 		return port.SecretsMigration{}, err
 	}
+
 	return f.Migration, f.SecretsErr
 }
 
@@ -684,27 +803,33 @@ func (c *cacheFake) Status(_ context.Context, all bool) (port.CacheReport, error
 	if err := f.record("CacheStatus", opt(all, "all")); err != nil {
 		return port.CacheReport{}, err
 	}
+
 	r := f.CacheAt
 	if !all {
 		r.Profiles = slices.DeleteFunc(slices.Clone(r.Profiles), func(p port.ProfileCache) bool { return p.Profile != r.Profile })
 	}
+
 	return r, f.CacheErr
 }
 
 // Clear implements port.Cache.
 func (c *cacheFake) Clear(ctx context.Context, all bool) ([]string, error) {
 	f := (*Fake)(c)
+
 	r, err := c.Status(ctx, all)
 	if err != nil {
 		return nil, err
 	}
+
 	if err := f.record("CacheClear", opt(all, "all")); err != nil {
 		return nil, err
 	}
+
 	names := make([]string, 0, len(r.Profiles))
 	for _, p := range r.Profiles {
 		names = append(names, p.Profile)
 	}
+
 	return names, nil
 }
 
@@ -719,6 +844,7 @@ func (p *profilesFake) List(context.Context) ([]port.ProfileSummary, error) {
 	if err := f.record("ProfileList"); err != nil {
 		return nil, err
 	}
+
 	return f.ProfileList, f.ProfilesErr
 }
 
@@ -728,10 +854,12 @@ func (p *profilesFake) Info(_ context.Context, name string, account bool) (port.
 	if err := f.record("ProfileInfo", name, opt(account, "account")); err != nil {
 		return port.ProfileInfo{}, err
 	}
+
 	info := f.ProfileInfo
 	if info.Name == "" {
 		info.Name = name
 	}
+
 	return info, f.ProfilesErr
 }
 
@@ -741,6 +869,7 @@ func (p *profilesFake) Add(_ context.Context, name, code string) error {
 	if err := f.record("ProfileAdd", name, code); err != nil {
 		return err
 	}
+
 	return f.ProfilesErr
 }
 
@@ -750,6 +879,7 @@ func (p *profilesFake) Remove(_ context.Context, name string, o port.RemoveProfi
 	if err := f.record("ProfileRemove", name, opt(o.Revoke, "revoke")); err != nil {
 		return port.ProfileRemoval{}, err
 	}
+
 	return f.Removal, f.RemoveErr
 }
 
@@ -764,6 +894,7 @@ func (l *listingFake) Listing(context.Context) (*domain.Tree, error) {
 	if f.NoListing {
 		return nil, port.ErrNoListing
 	}
+
 	return f.tree(), nil
 }
 
@@ -782,17 +913,21 @@ func (v *viewingFake) OpenFile(_ context.Context, path string, o port.RenderOpti
 	return (*Fake)(v).opened("OpenFile", path, o)
 }
 
+// opened records an open call and returns the canned open report.
 func (f *Fake) opened(method, from string, o port.RenderOptions) (port.OpenReport, error) {
 	if err := f.record(method, renderArgs(from, "", o)...); err != nil {
 		return port.OpenReport{}, err
 	}
+
 	if f.RenderErr != nil {
 		return port.OpenReport{}, f.RenderErr
 	}
+
 	r := f.Opened
 	if r.Path == "" {
 		r.Path = "rendered/" + path.Base(from) + ".pdf"
 	}
+
 	return r, f.OpenErr
 }
 

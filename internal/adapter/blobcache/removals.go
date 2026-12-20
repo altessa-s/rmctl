@@ -46,10 +46,12 @@ func (c *Cache) Removals() (string, bool) {
 		c.log.Debug("cache read failed", "space", SpaceState, "err", err)
 		return "", false
 	}
+
 	g := string(data)
 	if !removalsFormat.MatchString(g) {
 		return "", false
 	}
+
 	return g, true
 }
 
@@ -84,11 +86,14 @@ func (c *Cache) removed() {
 	if g, ok := c.Removals(); ok && g != NoRemovals {
 		count, _ = strconv.ParseUint(g[:strings.IndexByte(g, '-')], 10, 64)
 	}
+
 	tag := make([]byte, 8)
 	_, _ = rand.Read(tag) // crypto/rand.Read never fails.
+
 	next := strconv.FormatUint(count+1, 10) + "-" + hex.EncodeToString(tag)
 	if err := c.write(filepath.Join(c.dir, SpaceState), KeyRemovals, []byte(next)); err != nil {
 		c.log.Debug("cache write failed", "space", SpaceState, "err", err)
 	}
+
 	c.uncover()
 }

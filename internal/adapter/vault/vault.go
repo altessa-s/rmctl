@@ -34,6 +34,7 @@ func New(store rmcloud.SecretStore, backend port.SecretsBackend, location string
 	if store == nil {
 		panic("vault: a store is required")
 	}
+
 	return &Vault{store: store, backend: backend, location: location}
 }
 
@@ -49,6 +50,7 @@ func (v *Vault) Names() []string {
 	for _, n := range names() {
 		out = append(out, string(n))
 	}
+
 	return out
 }
 

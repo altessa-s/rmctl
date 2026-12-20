@@ -32,7 +32,9 @@ func WithAccess(cmd *cobra.Command, access Access) *cobra.Command {
 	if cmd.Annotations == nil {
 		cmd.Annotations = map[string]string{}
 	}
+
 	cmd.Annotations[accessKey] = string(access)
+
 	return cmd
 }
 

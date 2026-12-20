@@ -34,6 +34,7 @@ func TestE2E_SyncServesEveryOfflineRead(t *testing.T) {
 
 	// Cold: only the tree is cached.
 	e.ok("ls")
+
 	for _, args := range [][]string{
 		{"text", "/Work/Notes"},
 		{"export", "/Work/Notes", "-o", filepath.Join(dir, "cold.rmdoc")},
@@ -47,6 +48,7 @@ func TestE2E_SyncServesEveryOfflineRead(t *testing.T) {
 
 	online := e.ok("text", "/Work/Notes")
 	e.ok("debug", "cache", "clear", "--yes")
+
 	if a, _ := e.sync("/Work", "--files"); a.Documents != 2 || a.Fetched == 0 {
 		t.Fatalf("sync: %+v", a)
 	}
@@ -66,19 +68,23 @@ func TestE2E_SyncServesEveryOfflineRead(t *testing.T) {
 		if len(hits) != 0 {
 			t.Fatalf("%v asked the cloud: %v", args, hits)
 		}
+
 		if args[0] == "text" && out != online {
 			t.Fatalf("offline text differs:\n%s\n%s", out, online)
 		}
 	}
+
 	for _, name := range []string{"paper.pdf", "work.rmdoc", "notes.pdf"} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || len(data) == 0 {
 			t.Fatalf("%s: %v", name, err)
 		}
+
 		if strings.HasSuffix(name, ".pdf") && !bytes.HasPrefix(data, []byte("%PDF-")) {
 			t.Fatalf("%s is not a PDF", name)
 		}
 	}
+
 	if entries, err := os.ReadDir(filepath.Join(dir, "backup")); err != nil || len(entries) < 3 {
 		t.Fatalf("backup: %v %v", entries, err)
 	}

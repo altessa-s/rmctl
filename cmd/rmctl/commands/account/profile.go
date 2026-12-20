@@ -18,10 +18,12 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
+// profilesService returns the profile service of the command.
 func profilesService(cmd *cobra.Command, env *cliutil.Env) (port.Profiles, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Profiles { return s.Profiles })
 }
 
+// newProfile builds the profile command group.
 func newProfile(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "profile <command>",
@@ -52,6 +54,7 @@ func newProfile(env *cliutil.Env) *cobra.Command {
 	}
 	offline := func(c *cobra.Command) *cobra.Command { return cliutil.WithAccess(c, cliutil.AccessOffline) }
 	cmd.AddCommand(offline(newProfileList(env)), newProfileAdd(env), offline(newProfileInfo(env)), offline(newProfileDel(env)))
+
 	return cmd
 }
 
@@ -68,6 +71,7 @@ type profileView struct {
 	CacheBudgetSource string `json:"cache_budget_source"`
 }
 
+// newProfileList builds the profile list command.
 func newProfileList(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
@@ -90,10 +94,12 @@ func newProfileList(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			list, err := p.List(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("profile ls: %w", err)
 			}
+
 			views := make([]profileView, 0, len(list))
 			t := output.Table{Columns: []output.Column{
 				{Title: keyProfile, Role: output.RoleName},
@@ -103,23 +109,29 @@ func newProfileList(env *cliutil.Env) *cobra.Command {
 				{Title: "cache", Role: output.RoleSize},
 				{Title: "budget", Role: output.RoleSize},
 			}}
+
 			for _, s := range list {
 				v := profileView{Profile: s.Name, Current: s.Current, Registered: s.Registered, Secrets: string(s.Backend), CacheBytes: s.CacheBytes,
 					CacheBudget: s.CacheBudget, CacheBudgetSource: s.CacheBudgetSource}
+
 				registered := output.Bool(s.Registered)
 				if s.TokenErr != nil {
 					v.TokenError = s.TokenErr.Error()
 					registered = output.Text("unknown")
+
 					cliutil.Notef(cmd.ErrOrStderr(), "profile %s: its tokens cannot be read: %v", s.Name, s.TokenErr)
 				}
+
 				name := output.Text(s.Name)
 				if !s.Current {
 					name = name.With(output.Muted)
 				}
+
 				views = append(views, v)
 				t.Rows = append(t.Rows, []output.Cell{name, output.Bool(s.Current), registered, output.Text(v.Secrets), output.Size(s.CacheBytes),
 					cliutil.BudgetCell(s.CacheBudget)})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: views, Doc: output.Doc{t}})
 		},
 	}
@@ -128,6 +140,7 @@ func newProfileList(env *cliutil.Env) *cobra.Command {
 // addArgs are profile add's arguments: the name and the code.
 const addArgs = 2
 
+// newProfileAdd builds the profile add command, which creates a profile and optionally registers it.
 func newProfileAdd(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "add <name> <code>",
@@ -153,13 +166,16 @@ func newProfileAdd(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			name := args[0]
 			if err = p.Add(cmd.Context(), name, args[1]); err != nil {
 				if errors.Is(err, port.ErrProfileRegistered) {
 					return fmt.Errorf("profile add: %w; to register it again: rmctl -P %s register --replace <code>", err, name)
 				}
+
 				return fmt.Errorf("profile add: %w", err)
 			}
+
 			return env.Emit(cmd, output.Result{
 				JSON: struct {
 					Profile    string `json:"profile"`
@@ -208,6 +224,7 @@ const (
 	accountFailed  = "failed"
 )
 
+// newProfileInfo builds the profile info command, which shows one profile's settings and state.
 func newProfileInfo(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "info [name]",
@@ -236,14 +253,17 @@ func newProfileInfo(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			var name string
 			if len(args) == 1 {
 				name = args[0]
 			}
+
 			info, err := p.Info(cmd.Context(), name, true)
 			if err != nil {
 				return fmt.Errorf("profile info: %w", err)
 			}
+
 			v := infoOf(info)
 			switch {
 			case v.TokenError != "":
@@ -255,6 +275,7 @@ func newProfileInfo(env *cliutil.Env) *cobra.Command {
 			case !info.Exists:
 				cliutil.Notef(cmd.ErrOrStderr(), "this machine keeps nothing of profile %s", v.Profile)
 			}
+
 			return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 				{Key: keyProfile, Value: output.Text(v.Profile)},
 				{Key: "current", Value: output.Bool(v.Current)},
@@ -285,6 +306,7 @@ func newProfileInfo(env *cliutil.Env) *cobra.Command {
 	}
 }
 
+// infoOf converts the profile information into its printable view.
 func infoOf(info port.ProfileInfo) profileInfoView {
 	v := profileInfoView{
 		Profile: info.Name, Current: info.Current, Exists: info.Exists,
@@ -299,12 +321,15 @@ func infoOf(info port.ProfileInfo) profileInfoView {
 	if v.Tokens == nil {
 		v.Tokens = []string{}
 	}
+
 	if v.CacheEntries == nil {
 		v.CacheEntries = map[string]int{}
 	}
+
 	if info.TokenErr != nil {
 		v.TokenError = info.TokenErr.Error()
 	}
+
 	switch {
 	case !info.Registered:
 	case errors.Is(info.AccountErr, port.ErrOffline):
@@ -314,6 +339,7 @@ func infoOf(info port.ProfileInfo) profileInfoView {
 	default:
 		v.Account, v.Level, v.SyncScope = accountAsked, info.Account.Plan.Level, info.Account.Plan.SyncScope
 	}
+
 	return v
 }
 
@@ -322,6 +348,7 @@ func durationCell(d time.Duration) output.Cell {
 	if d <= 0 {
 		return output.Text("")
 	}
+
 	return output.Text(d.String())
 }
 
@@ -340,8 +367,10 @@ type removalView struct {
 	TableRemoved   bool     `json:"table_removed"`
 }
 
+// newProfileDel builds the profile del command, which removes a profile and its secrets.
 func newProfileDel(env *cliutil.Env) *cobra.Command {
 	var revoke bool
+
 	cmd := &cobra.Command{
 		Use:   "del <name>",
 		Short: "Delete a profile and everything this machine keeps of it",
@@ -373,34 +402,44 @@ func newProfileDel(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			name := args[0]
+
 			info, err := p.Info(cmd.Context(), name, false)
 			if err != nil {
 				return fmt.Errorf("profile del: %w", err)
 			}
+
 			if !info.Exists {
 				return fmt.Errorf("profile del: %s: %w", name, port.ErrNoProfile)
 			}
+
 			if svc, _ := env.Services(cmd); revoke && svc.Offline {
 				return cliutil.Usagef("%s --revoke needs the cloud: run it without --offline", cmd.CommandPath())
 			}
+
 			if err = cliutil.Confirm(cmd, env, delQuestion(name, info.Current, revoke)); err != nil {
 				return err
 			}
+
 			removal, err := p.Remove(cmd.Context(), name, port.RemoveProfileOptions{Revoke: revoke})
 			if emitErr := printRemoval(cmd, env, removal); err == nil {
 				err = emitErr
 			}
+
 			if err != nil {
 				return fmt.Errorf("profile del: %w", err)
 			}
+
 			return nil
 		},
 	}
 	cmd.Flags().BoolVar(&revoke, "revoke", false, "remove the device from the account first")
+
 	return cmd
 }
 
+// delQuestion returns the confirmation question asked before a profile is removed.
 func delQuestion(name string, current, revoke bool) string {
 	var q strings.Builder
 	if revoke {
@@ -408,13 +447,17 @@ func delQuestion(name string, current, revoke bool) string {
 	} else {
 		fmt.Fprintf(&q, "Delete profile %s", name)
 	}
+
 	if current {
 		q.WriteString(" — the profile this command runs as —")
 	}
+
 	q.WriteString(" with its tokens, its directory, its cache and its tables in config.toml?")
+
 	return q.String()
 }
 
+// printRemoval prints what the removal of a profile did.
 func printRemoval(cmd *cobra.Command, env *cliutil.Env, r port.ProfileRemoval) error {
 	v := removalView{
 		Profile: r.Name, Revoked: r.Revoked, FileTokens: []string{}, KeychainTokens: []string{},
@@ -430,12 +473,15 @@ func printRemoval(cmd *cobra.Command, env *cliutil.Env, r port.ProfileRemoval) e
 			v.KeychainTokens = append(v.KeychainTokens, t.Names...)
 		}
 	}
+
 	for _, b := range r.Unreachable {
 		v.Unreachable = append(v.Unreachable, string(b))
 	}
+
 	if r.Name == "" {
 		return nil
 	}
+
 	err := env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 		{Key: keyProfile, Value: output.Text(v.Profile)},
 		{Key: "revoked", Value: output.Bool(v.Revoked)},
@@ -451,11 +497,14 @@ func printRemoval(cmd *cobra.Command, env *cliutil.Env, r port.ProfileRemoval) e
 	if r.Dir.Kept {
 		cliutil.Notef(cmd.ErrOrStderr(), "%s holds files rmctl did not write; they and the directory were left", r.Dir.Path)
 	}
+
 	if r.Cache.Kept {
 		cliutil.Notef(cmd.ErrOrStderr(), "%s holds files rmctl did not write; they and the directory were left", r.Cache.Path)
 	}
+
 	for _, b := range v.Unreachable {
 		cliutil.Notef(cmd.ErrOrStderr(), "this build cannot reach the %s; tokens of profile %s there, if any, were left", b, r.Name)
 	}
+
 	return err
 }

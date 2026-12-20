@@ -34,6 +34,7 @@ func New(store port.ProfileStore, caches port.ProfileCaches, registries port.Pro
 	case current == "":
 		panic("profile: the profile in use is required")
 	}
+
 	return &Service{store: store, caches: caches, registries: registries, current: current, offline: offline}
 }
 
@@ -43,23 +44,28 @@ func (s *Service) known() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	names = append(names, s.caches.Names()...)
 	slices.Sort(names)
+
 	return slices.Compact(names), nil
 }
 
 // tokens are the names of the secrets v holds.
 func tokens(ctx context.Context, v port.SecretVault) ([]string, error) {
 	var held []string
+
 	for _, name := range v.Names() {
 		_, ok, err := v.Get(ctx, name)
 		if err != nil {
 			return nil, err
 		}
+
 		if ok {
 			held = append(held, name)
 		}
 	}
+
 	return held, nil
 }
 
@@ -71,22 +77,28 @@ type state struct {
 	tokenErr error
 }
 
+// registered reports whether the profile holds a device token.
 func (st state) registered() bool { return slices.Contains(st.tokens, port.DeviceToken) }
 
+// state returns what is stored for the profile name.
 func (s *Service) state(ctx context.Context, name string) (state, error) {
 	settings, err := s.store.Settings(name)
 	if err != nil {
 		return state{}, err
 	}
+
 	vaults, err := s.store.Vaults(name)
 	if err != nil {
 		return state{}, err
 	}
+
 	if len(vaults) == 0 {
 		return state{}, fmt.Errorf("profile %s: no place to keep its tokens", name)
 	}
+
 	st := state{settings: settings, vaults: vaults}
 	st.tokens, st.tokenErr = tokens(ctx, vaults[0])
+
 	return st, nil
 }
 
@@ -96,31 +108,37 @@ func (s *Service) List(ctx context.Context) ([]port.ProfileSummary, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	if !slices.Contains(names, s.current) {
 		cur, err := s.state(ctx, s.current)
 		if err != nil {
 			return nil, err
 		}
+
 		if cur.registered() {
 			names = append(names, s.current)
 			slices.Sort(names)
 		}
 	}
+
 	out := make([]port.ProfileSummary, 0, len(names))
 	for _, name := range names {
 		st, err := s.state(ctx, name)
 		if err != nil {
 			return nil, err
 		}
+
 		cache, err := s.caches.Status(name)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, port.ProfileSummary{
 			Name: name, Current: name == s.current, Registered: st.registered(), TokenErr: st.tokenErr,
 			Backend: st.settings.Backend, CacheBytes: cache.Bytes, CacheBudget: cache.Budget, CacheBudgetSource: cache.BudgetSource,
 		})
 	}
+
 	return out, nil
 }
 
@@ -131,21 +149,26 @@ func (s *Service) exists(ctx context.Context, name string, st state) (bool, erro
 	if err != nil {
 		return false, err
 	}
+
 	if slices.Contains(known, name) || len(st.tokens) > 0 {
 		return true, nil
 	}
+
 	for _, v := range st.vaults[1:] {
 		held, err := tokens(ctx, v)
 		if errors.Is(err, port.ErrKeychainUnsupported) {
 			continue
 		}
+
 		if err != nil {
 			return false, err
 		}
+
 		if len(held) > 0 {
 			return true, nil
 		}
 	}
+
 	return false, nil
 }
 
@@ -154,18 +177,22 @@ func (s *Service) Info(ctx context.Context, name string, withAccount bool) (port
 	if name == "" {
 		name = s.current
 	}
+
 	st, err := s.state(ctx, name)
 	if err != nil {
 		return port.ProfileInfo{}, err
 	}
+
 	exists, err := s.exists(ctx, name, st)
 	if err != nil {
 		return port.ProfileInfo{}, err
 	}
+
 	cache, err := s.caches.Status(name)
 	if err != nil {
 		return port.ProfileInfo{}, err
 	}
+
 	info := port.ProfileInfo{
 		ProfileSettings: st.settings, Current: name == s.current, Exists: exists,
 		TokenLocation: st.vaults[0].Location(), Tokens: st.tokens, TokenErr: st.tokenErr, Registered: st.registered(),
@@ -174,6 +201,7 @@ func (s *Service) Info(ctx context.Context, name string, withAccount bool) (port
 	if withAccount && info.Registered {
 		info.Account, info.AccountErr = s.account(ctx, name)
 	}
+
 	return info, nil
 }
 
@@ -182,12 +210,17 @@ func (s *Service) account(ctx context.Context, name string) (port.AccountInfo, e
 	if s.offline {
 		return port.AccountInfo{}, port.ErrOffline
 	}
+
 	var info port.AccountInfo
+
 	err := s.with(name, func(acc *account.Service) error {
 		var err error
+
 		info, err = acc.Info(ctx)
+
 		return err
 	})
+
 	return info, err
 }
 
@@ -197,6 +230,7 @@ func (s *Service) with(name string, do func(*account.Service) error) error {
 	if err != nil {
 		return err
 	}
+
 	return errors.Join(do(account.New(reg)), closeReg())
 }
 
@@ -206,15 +240,19 @@ func (s *Service) Add(ctx context.Context, name, code string) error {
 	if err != nil {
 		return err
 	}
+
 	if st.tokenErr != nil {
 		return st.tokenErr
 	}
+
 	if st.registered() {
 		return fmt.Errorf("%s: %w", name, port.ErrProfileRegistered)
 	}
+
 	if s.offline {
 		return port.ErrOffline
 	}
+
 	return s.with(name, func(acc *account.Service) error { return acc.Register(ctx, code, false) })
 }
 
@@ -224,35 +262,44 @@ func (s *Service) Remove(ctx context.Context, name string, opts port.RemoveProfi
 	if err != nil {
 		return port.ProfileRemoval{}, err
 	}
+
 	exists, err := s.exists(ctx, name, st)
 	if err != nil {
 		return port.ProfileRemoval{}, err
 	}
+
 	if !exists {
 		return port.ProfileRemoval{}, fmt.Errorf("%s: %w", name, port.ErrNoProfile)
 	}
+
 	done := port.ProfileRemoval{Name: name, ConfigFile: st.settings.ConfigFile}
+
 	if opts.Revoke {
 		if s.offline {
 			return done, port.ErrOffline
 		}
+
 		if st.tokenErr != nil {
 			return done, st.tokenErr
 		}
+
 		if st.registered() {
 			// Logout revokes first and drops the tokens only once the cloud
 			// has let the device go: a failed revoke changes nothing.
 			if err = s.with(name, func(acc *account.Service) error { return acc.Logout(ctx, true) }); err != nil {
 				return done, err
 			}
+
 			done.Revoked = true
 		}
 	}
+
 	for i, v := range st.vaults {
 		removed, dropErr := drop(ctx, v)
 		if len(removed) > 0 {
 			done.Tokens = append(done.Tokens, port.RemovedTokens{Backend: v.Backend(), Location: v.Location(), Names: removed})
 		}
+
 		switch {
 		case errors.Is(dropErr, port.ErrKeychainUnsupported):
 			// A place this build cannot reach holds nothing this build put
@@ -265,15 +312,19 @@ func (s *Service) Remove(ctx context.Context, name string, opts port.RemoveProfi
 			return done, fmt.Errorf("remove the tokens from the %s: %w", v.Backend(), dropErr)
 		}
 	}
+
 	if done.Dir, err = s.store.RemoveDir(name); err != nil {
 		return done, fmt.Errorf("remove the profile's directory: %w", err)
 	}
+
 	if done.Cache, err = s.caches.Remove(name); err != nil {
 		return done, fmt.Errorf("remove the profile's cache: %w", err)
 	}
+
 	if done.Table, err = s.store.RemoveTable(name); err != nil {
 		return done, fmt.Errorf("remove the profile's tables from %s: %w", st.settings.ConfigFile, err)
 	}
+
 	return done, nil
 }
 
@@ -283,10 +334,12 @@ func drop(ctx context.Context, v port.SecretVault) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	for i, name := range held {
 		if err := v.Delete(ctx, name); err != nil {
 			return held[:i], err
 		}
 	}
+
 	return held, nil
 }

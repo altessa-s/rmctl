@@ -13,8 +13,11 @@ import (
 	"github.com/altessa-s/rmctl/cmd/rmctl/commands/cliutil"
 )
 
+// TestEditCommands pins the service call and printed output of pin, unpin, tag add, tag rm and
+// rename when --yes is given.
 func TestEditCommands(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		args       []string
 		call, want string
@@ -28,7 +31,9 @@ func TestEditCommands(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
 			t.Parallel()
+
 			f := &clitest.Fake{}
+
 			r := run(t, f, clitest.Options{}, append(tc.args, "--yes")...)
 			if calls := f.Calls(); r.Code != 0 || r.Out != tc.want || len(calls) == 0 || calls[len(calls)-1] != tc.call {
 				t.Fatalf("code %d err %v out %q calls %v", r.Code, r.Error, r.Out, calls)
@@ -37,13 +42,18 @@ func TestEditCommands(t *testing.T) {
 	}
 }
 
+// TestEditCommandsAskAndReportNoChange pins the confirmation questions of the edit commands, that
+// declining makes no call, and the report when nothing changes.
 func TestEditCommandsAskAndReportNoChange(t *testing.T) {
 	t.Parallel()
+
 	f := &clitest.Fake{}
+
 	r := run(t, f, clitest.Options{Terminal: true, Stdin: "n\n"}, "tag", "add", "d-paper", "d-novel", "--tag", "work")
 	if !errors.Is(r.Error, cliutil.ErrDeclined) || !strings.Contains(r.Err, "Tag 2 items with work? [y/N]") || len(f.Calls()) != 0 {
 		t.Fatalf("%v %q %v", r.Error, r.Err, f.Calls())
 	}
+
 	for args, question := range map[string]string{
 		"pin d-paper":            "Pin d-paper?",
 		"rename d-paper X":       `Rename d-paper to "X"?`,
@@ -54,10 +64,13 @@ func TestEditCommandsAskAndReportNoChange(t *testing.T) {
 			t.Errorf("%s: %q", args, r.Err)
 		}
 	}
+
 	if r := run(t, &clitest.Fake{}, clitest.Options{}, "pin", "d-paper"); r.Code != cliutil.CodeUsage {
 		t.Fatalf("no --yes off a terminal: %d", r.Code)
 	}
+
 	same := &clitest.Fake{Unchanged: true}
+
 	r = run(t, same, clitest.Options{}, "pin", "d-paper", "--yes", "--json")
 	if r.Code != 0 || !strings.Contains(r.Out, `"action": "unchanged"`) || !strings.Contains(r.Out, `"changed": false`) ||
 		!strings.Contains(r.Err, "Paper is already as asked") {
@@ -65,8 +78,11 @@ func TestEditCommandsAskAndReportNoChange(t *testing.T) {
 	}
 }
 
+// TestEditCommandRefusals pins that missing, blank or surplus arguments to the edit commands are
+// usage errors and make no service call.
 func TestEditCommandRefusals(t *testing.T) {
 	t.Parallel()
+
 	for _, args := range [][]string{
 		{"tag", "add", "d-paper"},
 		{"tag", "add", "d-paper", "--tag", " "},
@@ -80,15 +96,18 @@ func TestEditCommandRefusals(t *testing.T) {
 			t.Errorf("%v: %d %v", args, r.Code, r.Error)
 		}
 	}
+
 	if r := run(t, &clitest.Fake{}, clitest.Options{}, "tag"); r.Code != 0 || !strings.Contains(r.Out, "add") {
 		t.Fatalf("tag alone: %q", r.Out)
 	}
+
 	boom := &clitest.Fake{Err: errors.New("boom")}
 	for _, args := range [][]string{{"pin", "d-paper"}, {"tag", "add", "d-paper", "--tag", "x"}, {"rename", "d-paper", "X"}} {
 		if r := run(t, boom, clitest.Options{}, append(args, "--yes")...); r.Code != cliutil.CodeError {
 			t.Errorf("%v: %d", args, r.Code)
 		}
 	}
+
 	if r := run(t, &clitest.Fake{}, clitest.Options{}, "rename", "/Nothing", "X", "--yes"); r.Code != cliutil.CodeError {
 		t.Fatalf("%d", r.Code)
 	}

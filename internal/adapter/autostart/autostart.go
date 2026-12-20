@@ -83,6 +83,7 @@ func New(o Options) *Manager {
 	if o.Runner == nil {
 		o.Runner = ExecRunner{}
 	}
+
 	return &Manager{o: o}
 }
 
@@ -103,6 +104,7 @@ func (m *Manager) definition() (string, error) {
 		if base == "" {
 			base = filepath.Join(m.o.Home, ".config")
 		}
+
 		return filepath.Join(base, "systemd", "user", Unit), nil
 	case goosWindows:
 		return filepath.Join(m.o.LogDir, Task+".xml"), nil
@@ -117,6 +119,7 @@ func (m *Manager) info() (port.ServiceInfo, error) {
 	if err != nil {
 		return port.ServiceInfo{}, err
 	}
+
 	i := port.ServiceInfo{File: file, Log: m.LogPath()}
 	switch m.o.GOOS {
 	case goosDarwin:
@@ -126,8 +129,10 @@ func (m *Manager) info() (port.ServiceInfo, error) {
 	default:
 		i.Manager, i.Name = "Task Scheduler", Task
 	}
+
 	_, err = os.Stat(file)
 	i.Installed = err == nil
+
 	return i, nil
 }
 
@@ -138,9 +143,11 @@ func (m *Manager) Install(ctx context.Context, spec port.ServiceSpec) (port.Serv
 	if err != nil {
 		return i, err
 	}
+
 	if err = os.MkdirAll(m.o.LogDir, logDirMode); err != nil {
 		return i, err
 	}
+
 	switch m.o.GOOS {
 	case goosDarwin:
 		err = m.installLaunchd(ctx, i.File, spec)
@@ -153,53 +160,66 @@ func (m *Manager) Install(ctx context.Context, spec port.ServiceSpec) (port.Serv
 		}
 	default:
 		err = m.installTask(ctx, i.File, spec)
+
 		i.Notes = []string{"Task Scheduler starts it at every logon, without a window, and again after a failure"}
 		if len(spec.Env) > 0 {
 			i.Notes = append(i.Notes, "a task carries no environment: set "+strings.Join(sortedKeys(spec.Env), ", ")+
 				" as user environment variables for the service to see them")
 		}
 	}
+
 	if err != nil {
 		return i, err
 	}
+
 	i.Installed = true
 	if s, serr := m.Status(ctx); serr == nil {
 		i.Running = s.Running
 	}
+
 	return i, nil
 }
 
+// installLaunchd writes the launchd job file and loads it.
 func (m *Manager) installLaunchd(ctx context.Context, file string, spec port.ServiceSpec) error {
 	if err := writeDefinition(file, LaunchAgent(spec, m.managerLog())); err != nil {
 		return err
 	}
 	// A job loaded before is booted out first, so the new definition takes.
 	_, _ = m.o.Runner.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) //nolint:errcheck // not loaded is fine
+
 	return m.run(ctx, "launchctl", "bootstrap", m.domain(), file)
 }
 
+// installSystemd writes the systemd unit file and enables it.
 func (m *Manager) installSystemd(ctx context.Context, file string, spec port.ServiceSpec) error {
 	if _, err := m.o.Runner.Run(ctx, "systemctl", userUnits, "show-environment"); err != nil {
 		return ErrNoUserSession
 	}
+
 	if err := writeDefinition(file, SystemdUnit(spec)); err != nil {
 		return err
 	}
+
 	for _, args := range [][]string{{userUnits, "daemon-reload"}, {userUnits, "enable", Unit}, {userUnits, "restart", Unit}} {
 		if err := m.run(ctx, "systemctl", args...); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
+// installTask writes the Windows task definition and registers it.
 func (m *Manager) installTask(ctx context.Context, file string, spec port.ServiceSpec) error {
 	if err := writeDefinition(file, TaskXML(spec, m.o.User)); err != nil {
 		return err
 	}
+
 	if err := m.run(ctx, "schtasks", "/Create", "/TN", Task, "/XML", file, "/F"); err != nil {
 		return err
 	}
+
 	return m.run(ctx, "schtasks", "/Run", "/TN", Task)
 }
 
@@ -211,6 +231,7 @@ func (m *Manager) Uninstall(ctx context.Context) (port.ServiceInfo, error) {
 	if err != nil {
 		return i, err
 	}
+
 	switch m.o.GOOS {
 	case goosDarwin:
 		_, _ = m.o.Runner.Run(ctx, "launchctl", "bootout", m.domain()+"/"+Label) //nolint:errcheck // not loaded is fine
@@ -224,13 +245,17 @@ func (m *Manager) Uninstall(ctx context.Context) (port.ServiceInfo, error) {
 			}
 		}
 	}
+
 	if err = os.Remove(i.File); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return i, err
 	}
+
 	if m.o.GOOS == goosLinux {
 		_, _ = m.o.Runner.Run(ctx, "systemctl", userUnits, "daemon-reload") //nolint:errcheck // the unit is gone either way
 	}
+
 	i.Installed, i.Running = false, false
+
 	return i, nil
 }
 
@@ -240,6 +265,7 @@ func (m *Manager) Status(ctx context.Context) (port.ServiceInfo, error) {
 	if err != nil {
 		return i, err
 	}
+
 	switch m.o.GOOS {
 	case goosDarwin:
 		out, rerr := m.o.Runner.Run(ctx, "launchctl", "print", m.domain()+"/"+Label)
@@ -253,6 +279,7 @@ func (m *Manager) Status(ctx context.Context) (port.ServiceInfo, error) {
 			"(Get-ScheduledTask -TaskName '"+Task+"').State")
 		i.Running = rerr == nil && strings.TrimSpace(string(out)) == "Running"
 	}
+
 	return i, nil
 }
 
@@ -283,9 +310,11 @@ func (m *Manager) userName() string {
 	if _, name, ok := strings.Cut(m.o.User, `\`); ok {
 		return name
 	}
+
 	if m.o.User == "" {
 		return "$USER"
 	}
+
 	return m.o.User
 }
 
@@ -296,8 +325,10 @@ func (m *Manager) run(ctx context.Context, name string, args ...string) error {
 		if text := strings.TrimSpace(string(out)); text != "" {
 			return fmt.Errorf("%s %s: %w: %s", name, strings.Join(args, " "), err, text)
 		}
+
 		return fmt.Errorf("%s %s: %w", name, strings.Join(args, " "), err)
 	}
+
 	return nil
 }
 
@@ -310,9 +341,11 @@ func writeDefinition(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), logDirMode); err != nil {
 		return err
 	}
+
 	return os.WriteFile(path, data, definitionMode)
 }
 
+// sortedKeys returns the keys of m in order.
 func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
 
 // StableExecutable is the path the service should run rmctl by: exe,
@@ -320,17 +353,21 @@ func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m
 // removes; then the formula's opt link, when exists says it is there.
 func StableExecutable(exe string, exists func(string) bool) string {
 	slash := filepath.ToSlash(exe)
+
 	prefix, rest, ok := strings.Cut(slash, "/Cellar/")
 	if !ok {
 		return exe
 	}
+
 	formula, _, ok := strings.Cut(rest, "/")
 	if !ok || formula == "" {
 		return exe
 	}
+
 	opt := filepath.FromSlash(prefix + "/opt/" + formula + "/bin/" + filepath.Base(slash))
 	if exists(opt) {
 		return opt
 	}
+
 	return exe
 }

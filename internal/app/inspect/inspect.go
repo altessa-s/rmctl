@@ -60,6 +60,7 @@ func New(
 	case files == nil:
 		panic("inspect: LocalFiles is required")
 	}
+
 	return &Service{lib: lib, roots: roots, prober: prober, blobs: blobs, files: files}
 }
 
@@ -78,6 +79,7 @@ func (s *Service) SaveBlob(ctx context.Context, hash, name, dest string) (string
 	if err != nil {
 		return "", err
 	}
+
 	err = s.files.Produce(ctx, dest, func(w io.Writer) error {
 		_, werr := w.Write(data)
 		return werr
@@ -85,6 +87,7 @@ func (s *Service) SaveBlob(ctx context.Context, hash, name, dest string) (string
 	if err != nil {
 		return "", err
 	}
+
 	return dest, nil
 }
 
@@ -95,13 +98,16 @@ func (s *Service) Files(ctx context.Context, query string) (domain.Item, []port.
 	if err != nil {
 		return domain.Item{}, nil, err
 	}
+
 	it, found, err := tree.Resolve(query, true)
 	if err != nil {
 		return domain.Item{}, nil, err
 	}
+
 	if !found {
 		return domain.Item{}, nil, domain.ErrNotFound
 	}
+
 	reports := make([]port.FileReport, 0, len(it.Files))
 	for _, f := range it.Files {
 		r := port.FileReport{File: f}
@@ -110,15 +116,19 @@ func (s *Service) Files(ctx context.Context, query string) (domain.Item, []port.
 			if err != nil {
 				return domain.Item{}, nil, err
 			}
+
 			if utf8.Valid(data) {
 				r.Text = data
 			}
 		}
+
 		reports = append(reports, r)
 	}
+
 	return it, reports, nil
 }
 
+// textual reports whether f is a file whose contents are text.
 func textual(f domain.File) bool {
 	switch f.Extension() {
 	case "metadata", "content", "pagedata", "json", "txt", "md":
@@ -136,11 +146,13 @@ func (s *Service) Hashes(ctx context.Context) ([]port.HashReport, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return concurrency.ProcessCollect(ctx, state.Records, func(ctx context.Context, rec domain.Record) (port.HashReport, error) {
 		byFile, err := s.prober.IndexByFile(ctx, rec)
 		if err != nil {
 			return port.HashReport{}, err
 		}
+
 		return port.HashReport{Record: rec, ByIndexFile: byFile}, nil
 	}, concurrency.WithConcurrency[domain.Record](loadJobs), concurrency.WithStopOnError[domain.Record]())
 }
@@ -152,8 +164,11 @@ func (s *Service) CheckFiles(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	seen := map[string]bool{}
+
 	var hashes []string
+
 	for _, it := range tree.Items() {
 		for _, f := range it.Files {
 			if !seen[f.Hash] {
@@ -162,14 +177,18 @@ func (s *Service) CheckFiles(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
+
 	var missing []string
+
 	for batch := range slices.Chunk(hashes, missingBatch) {
 		got, err := s.blobs.Missing(ctx, batch)
 		if err != nil {
 			return nil, err
 		}
+
 		missing = append(missing, got...)
 	}
+
 	return missing, nil
 }
 
@@ -182,26 +201,32 @@ func (s *Service) Sweep(ctx context.Context) (map[string]int, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	counts := map[string]int{}
+
 	for _, it := range tree.Items() {
 		for _, f := range it.Files {
 			kind := f.Extension()
 			if kind != "metadata" && kind != "content" {
 				continue
 			}
+
 			data, err := s.lib.Read(ctx, f)
 			if err != nil {
 				return nil, err
 			}
+
 			var obj map[string]jsontext.Value
 			if json.Unmarshal(data, &obj) != nil || obj == nil {
 				counts[kind+".<malformed>"]++
 				continue
 			}
+
 			for key := range obj {
 				counts[kind+"."+key]++
 			}
 		}
 	}
+
 	return counts, nil
 }

@@ -22,6 +22,7 @@ type treeProgress struct {
 	done, total   int64
 }
 
+// newTreeProgress returns the progress of rendering plan.
 func newTreeProgress(opts port.RenderOptions, plan []Planned) *treeProgress {
 	sizes := make([]int64, len(plan))
 	for i, p := range plan {
@@ -29,29 +30,36 @@ func newTreeProgress(opts port.RenderOptions, plan []Planned) *treeProgress {
 			sizes[i] += f.Size
 		}
 	}
+
 	var report func(port.SyncProgress)
 	if opts.DownloadProgress != nil {
 		report = func(p port.SyncProgress) { opts.DownloadProgress(p.Bytes, p.BytesTotal) }
 	}
+
 	return &treeProgress{opts: opts, bytes: transfer.New(report, sizes), pages: make([]int64, len(plan)), totals: make([]int64, len(plan))}
 }
 
+// options returns the render options of item i, with its share of the progress.
 func (p *treeProgress) options(i int) port.RenderOptions {
 	opts := p.opts
 	if opts.Progress != nil {
 		opts.Progress = func(n, total int64) { p.drawn(i, n, total) }
 	}
+
 	if update := p.bytes.File(i); update != nil {
 		opts.DownloadProgress = func(n, total int64) {
 			update(n, total)
+
 			if n >= total {
 				p.bytes.Finish(i)
 			}
 		}
 	}
+
 	return opts
 }
 
+// drawn records that n of total units of item i are drawn.
 func (p *treeProgress) drawn(i int, n, total int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

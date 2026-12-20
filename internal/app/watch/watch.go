@@ -25,6 +25,7 @@ func New(notifier port.Notifier) *Service {
 	if notifier == nil {
 		panic("watch: Notifier is required")
 	}
+
 	return &Service{notifier: notifier}
 }
 
@@ -34,9 +35,11 @@ func (s *Service) Watch(ctx context.Context, on func(port.Event)) error {
 	if on == nil {
 		on = func(port.Event) {}
 	}
+
 	err := s.notifier.Listen(ctx, on)
 	if ctx.Err() != nil && (err == nil || errors.Is(err, ctx.Err())) {
 		return nil
 	}
+
 	return err
 }

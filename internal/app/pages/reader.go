@@ -41,6 +41,7 @@ func NewReader(lib *library.Library, pages port.PageReader) *Reader {
 	case pages == nil:
 		panic("pages: PageReader is required")
 	}
+
 	return &Reader{lib: lib, pages: pages, concur: DefaultConcurrency}
 }
 
@@ -70,39 +71,48 @@ func slots(ctx context.Context, it domain.Item, selected []string, fetch Fetch) 
 	if err != nil {
 		return nil, err
 	}
+
 	byName := map[string]domain.File{}
 	for _, f := range it.Files {
 		byName[f.Name] = f
 	}
+
 	slots := make([]slot, len(ids))
 	for i, id := range ids {
 		f, ok := byName[domain.PageFileName(it.ID, id)]
 		slots[i] = slot{id: id, number: i + 1, file: f, found: ok}
 	}
+
 	return pick(slots, selected)
 }
 
+// order returns the pages of it in the order the tablet shows them.
 func order(ctx context.Context, it domain.Item, fetch Fetch) ([]string, error) {
 	if f, ok := it.File("content"); ok {
 		data, err := fetch(ctx, f)
 		if err != nil {
 			return nil, err
 		}
+
 		ids, listed, err := domain.PageList(data)
 		if err != nil {
 			return nil, err
 		}
+
 		if listed {
 			return ids, nil
 		}
 	}
+
 	var ids []string
+
 	prefix := string(it.ID) + "/"
 	for _, f := range it.Files {
 		if rest, ok := strings.CutPrefix(f.Name, prefix); ok && f.Extension() == "rm" && !strings.Contains(rest, "/") {
 			ids = append(ids, strings.TrimSuffix(rest, ".rm"))
 		}
 	}
+
 	return ids, nil
 }
 
@@ -112,27 +122,34 @@ func pick(slots []slot, selected []string) ([]slot, error) {
 	if len(selected) == 0 {
 		return slots, nil
 	}
+
 	keep := make([]bool, len(slots))
+
 	for _, s := range selected {
 		found := false
 		if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= len(slots) {
 			keep[n-1], found = true, true
 		}
+
 		for i, sl := range slots {
 			if sl.id == s {
 				keep[i], found = true, true
 			}
 		}
+
 		if !found {
 			return nil, fmt.Errorf("page %s: %w", s, domain.ErrNotFound)
 		}
 	}
+
 	var out []slot
+
 	for i, sl := range slots {
 		if keep[i] {
 			out = append(out, sl)
 		}
 	}
+
 	return out, nil
 }
 
@@ -161,6 +178,7 @@ func ReadPages(
 	// A strict failure rules out later slots, but an earlier page may still
 	// be in flight and must have a chance to report its own failure.
 	var first atomic.Pointer[domain.PageReadError]
+
 	read, err := concurrency.ProcessCollect(ctx, picked, func(ctx context.Context, sl slot) (domain.Page, error) {
 		if failed := first.Load(); failed != nil && sl.number > failed.Number {
 			return domain.Page{}, nil
@@ -174,6 +192,7 @@ func ReadPages(
 				}
 			}
 		}
+
 		return p, readErr
 	}, concurrency.WithConcurrency[slot](max(concur, 1)), concurrency.WithStopOnError[slot]())
 	if err != nil {
@@ -183,9 +202,11 @@ func ReadPages(
 	if failed := first.Load(); failed != nil {
 		return nil, failed
 	}
+
 	return read, nil
 }
 
+// read reads the page of the slot.
 func (sl slot) read(ctx context.Context, pr port.PageReader, fetch Fetch) (domain.Page, error) {
 	if !sl.found {
 		return domain.Page{ID: sl.id, Number: sl.number, Missing: true}, nil
@@ -202,10 +223,12 @@ func (sl slot) read(ctx context.Context, pr port.PageReader, fetch Fetch) (domai
 		if _, malformed := errors.AsType[*domain.MalformedFileError](err); !malformed && !unsupported {
 			return domain.Page{}, fmt.Errorf("page %d: %w", sl.number, err)
 		}
+
 		p = domain.Page{Unreadable: &domain.PageReadError{Number: sl.number, ID: sl.id, Unsupported: unsupported, Cause: err}}
 	}
 
 	p.ID, p.Number = sl.id, sl.number
+
 	return p, nil
 }
 
@@ -213,17 +236,20 @@ func (sl slot) read(ctx context.Context, pr port.PageReader, fetch Fetch) (domai
 // pages holds text, ignoring case.
 func Contains(pages []domain.Page, text string) bool {
 	needle := strings.ToLower(norm.NFC.String(text))
+
 	for _, p := range pages {
 		for _, para := range p.Paragraphs {
 			if strings.Contains(strings.ToLower(norm.NFC.String(para.Text)), needle) {
 				return true
 			}
 		}
+
 		for _, h := range p.Highlights {
 			if h.HasText && strings.Contains(strings.ToLower(norm.NFC.String(h.Text)), needle) {
 				return true
 			}
 		}
 	}
+
 	return false
 }

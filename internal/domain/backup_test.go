@@ -14,6 +14,8 @@ import (
 	"github.com/altessa-s/rmctl/internal/domain"
 )
 
+// manifest returns a backup manifest of three documents, given in an order that differs from their
+// path order.
 func manifest() domain.BackupManifest {
 	return domain.BackupManifest{
 		Format: domain.BackupFormat, Profile: "work", Created: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), Path: "/",
@@ -25,14 +27,19 @@ func manifest() domain.BackupManifest {
 	}
 }
 
+// TestBackupManifestRoundTrip pins that a manifest serializes its format, profile, created time and
+// trash flag, parses back with the documents in path order, finds an entry by id, writes an empty
+// document list as [], and orders equal paths by id.
 func TestBackupManifestRoundTrip(t *testing.T) {
 	t.Parallel()
+
 	raw := manifest().Bytes()
 	for _, want := range []string{`"format": 1`, `"profile": "work"`, `"created": "2026-11-02T10:00:00Z"`, `"trashed": true`} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("%s missing from %s", want, raw)
 		}
 	}
+
 	m, err := domain.ParseBackupManifest(raw)
 	if err != nil {
 		t.Fatal(err)
@@ -42,12 +49,15 @@ func TestBackupManifestRoundTrip(t *testing.T) {
 	for _, e := range m.Documents {
 		paths = append(paths, e.Path)
 	}
+
 	if !slices.Equal(paths, []string{"/Books/Notes", "/Books/Novel", "/Paper"}) || m.Profile != "work" {
 		t.Fatalf("%v %+v", paths, m)
 	}
+
 	if e, ok := m.Entry("aaaa-1"); !ok || e.Size != 10 || !e.Trashed || e.Kind != domain.KindPDF {
 		t.Fatalf("%+v", e)
 	}
+
 	if _, ok := m.Entry("none"); ok {
 		t.Fatal("found an entry that is not there")
 	}
@@ -64,8 +74,12 @@ func TestBackupManifestRoundTrip(t *testing.T) {
 	}
 }
 
+// TestParseBackupManifestRefuses pins that ParseBackupManifest rejects invalid JSON, a missing or
+// newer format, a document without an id, a file name that escapes the directory, is hidden or
+// lacks the .rmdoc extension, and a repeated id or file.
 func TestParseBackupManifestRefuses(t *testing.T) {
 	t.Parallel()
+
 	for name, raw := range map[string]string{
 		"not json":   `{`,
 		"no format":  `{"documents": []}`,
@@ -84,9 +98,13 @@ func TestParseBackupManifestRefuses(t *testing.T) {
 	}
 }
 
+// TestBackupManifestSelect pins that Select with no ids returns every document, and with ids or id
+// prefixes returns each match once in manifest order, with ErrNotFound for an unknown id.
 func TestBackupManifestSelect(t *testing.T) {
 	t.Parallel()
+
 	m := manifest()
+
 	all, err := m.Select(nil)
 	if err != nil || len(all) != 3 {
 		t.Fatalf("%v %v", all, err)
@@ -96,20 +114,27 @@ func TestBackupManifestSelect(t *testing.T) {
 	if err != nil || len(got) != 2 || got[0].ID != "bbbb-2" || got[1].ID != "aaab-3" {
 		t.Fatalf("%v %v", got, err)
 	}
+
 	if _, err = m.Select([]string{"zz"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
+
 	if _, err = m.Select([]string{""}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("%v", err)
 	}
+
 	_, err = m.Select([]string{"aaa"})
 	if amb, ok := errors.AsType[*domain.AmbiguousError](err); !ok || len(amb.Candidates) != 2 {
 		t.Fatalf("%v", err)
 	}
 }
 
+// TestBackupEntryFolder pins that Folder returns the parent folder of an entry's path, the root for
+// a top-level or empty path, and falls back to the path's directory when the path does not end with
+// the name.
 func TestBackupEntryFolder(t *testing.T) {
 	t.Parallel()
+
 	for _, tc := range []struct{ path, name, want string }{
 		{"/Books/Novel", "Novel", "/Books"},
 		{"/Novel", "Novel", "/"},
@@ -124,14 +149,18 @@ func TestBackupEntryFolder(t *testing.T) {
 	}
 }
 
+// TestNewBackupEntry pins that NewBackupEntry takes the id, name, kind and hash from the item, the
+// path from the tree, and the file name and size it is given.
 func TestNewBackupEntry(t *testing.T) {
 	t.Parallel()
+
 	items := []domain.Item{
 		{ID: "f", Name: "Books", Kind: domain.KindFolder},
 		{ID: "d", Name: "Novel", Kind: domain.KindEPUB, Parent: "f", Hash: "h"},
 	}
 	tree := domain.NewTree(1, items)
 	e := domain.NewBackupEntry(tree, items[1], "d.rmdoc", 42)
+
 	want := domain.BackupEntry{ID: "d", Name: "Novel", Path: "/Books/Novel", Kind: domain.KindEPUB, Hash: "h", File: "d.rmdoc", Size: 42}
 	if e != want {
 		t.Fatalf("%+v", e)

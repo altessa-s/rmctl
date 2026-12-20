@@ -28,9 +28,11 @@ func NewCaches(profiles Profiles, log *slog.Logger) *Caches {
 	if profiles == nil {
 		panic("indexcache: profiles are required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Caches{profiles: profiles, log: log}
 }
 
@@ -38,6 +40,7 @@ func NewCaches(profiles Profiles, log *slog.Logger) *Caches {
 func (c *Caches) Names() []string {
 	names := slices.Clone(c.profiles.Names())
 	slices.Sort(names)
+
 	return names
 }
 
@@ -54,17 +57,22 @@ func (c *Caches) Remove(name string) (port.RemovedDir, error) {
 	if err != nil {
 		return port.RemovedDir{}, err
 	}
+
 	dir := port.RemovedDir{Path: store.Dir()}
 	if dir.Existed, err = exists(dir.Path); err != nil || !dir.Existed {
 		return dir, err
 	}
+
 	if err = store.Clear(); err != nil {
 		return dir, err
 	}
+
 	dir.Kept, err = exists(dir.Path)
+
 	return dir, err
 }
 
+// exists reports whether path exists.
 func exists(path string) (bool, error) {
 	_, err := os.Stat(path)
 	switch {

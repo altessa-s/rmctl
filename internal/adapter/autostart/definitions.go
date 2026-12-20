@@ -43,26 +43,34 @@ func LaunchAgent(spec port.ServiceSpec, managerLog string) []byte {
 	b.WriteString("<plist version=\"1.0\">\n<dict>\n")
 	plistKey(&b, "Label", Label)
 	b.WriteString("\t<key>ProgramArguments</key>\n\t<array>\n")
+
 	for _, arg := range append([]string{spec.Program}, spec.Args...) {
 		b.WriteString("\t\t<string>" + escape(arg) + "</string>\n")
 	}
+
 	b.WriteString("\t</array>\n")
+
 	if len(spec.Env) > 0 {
 		b.WriteString("\t<key>EnvironmentVariables</key>\n\t<dict>\n")
+
 		for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
 			b.WriteString("\t\t<key>" + escape(k) + "</key>\n\t\t<string>" + escape(spec.Env[k]) + "</string>\n")
 		}
+
 		b.WriteString("\t</dict>\n")
 	}
+
 	b.WriteString("\t<key>RunAtLoad</key>\n\t<true/>\n")
 	b.WriteString("\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n")
 	fmt.Fprintf(&b, "\t<key>ThrottleInterval</key>\n\t<integer>%d</integer>\n", throttle)
 	plistKey(&b, "StandardOutPath", managerLog)
 	plistKey(&b, "StandardErrorPath", managerLog)
 	b.WriteString("</dict>\n</plist>\n")
+
 	return b.Bytes()
 }
 
+// plistKey writes the key and its string value to b as plist elements.
 func plistKey(b *bytes.Buffer, key, value string) {
 	b.WriteString("\t<key>" + key + "</key>\n\t<string>" + escape(value) + "</string>\n")
 }
@@ -70,7 +78,9 @@ func plistKey(b *bytes.Buffer, key, value string) {
 // escape is s as XML character data.
 func escape(s string) string {
 	var b strings.Builder
+
 	_ = xml.EscapeText(&b, []byte(s)) //nolint:errcheck // a strings.Builder takes every write
+
 	return b.String()
 }
 
@@ -82,16 +92,21 @@ func SystemdUnit(spec port.ServiceSpec) []byte {
 	b.WriteString("Description=" + description + "\n")
 	b.WriteString("After=network-online.target\nWants=network-online.target\n\n")
 	b.WriteString("[Service]\nType=simple\n")
+
 	args := make([]string, 0, len(spec.Args)+1)
 	for _, a := range append([]string{spec.Program}, spec.Args...) {
 		args = append(args, systemdQuote(a))
 	}
+
 	b.WriteString("ExecStart=" + strings.Join(args, " ") + "\n")
+
 	for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
 		b.WriteString("Environment=" + systemdEnv(k, spec.Env[k]) + "\n")
 	}
+
 	fmt.Fprintf(&b, "Restart=on-failure\nRestartSec=%d\n\n", throttle)
 	b.WriteString("[Install]\nWantedBy=default.target\n")
+
 	return []byte(b.String())
 }
 
@@ -121,10 +136,12 @@ const headless = `%SystemRoot%\System32\conhost.exe`
 // out.
 func TaskXML(spec port.ServiceSpec, user string) []byte {
 	args := make([]string, 0, len(spec.Args)+2)
+
 	args = append(args, "--headless", WindowsQuote(spec.Program))
 	for _, a := range spec.Args {
 		args = append(args, WindowsQuote(a))
 	}
+
 	text := `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -175,6 +192,7 @@ func TaskXML(spec port.ServiceSpec, user string) []byte {
   </Actions>
 </Task>
 `
+
 	return utf16LE(strings.ReplaceAll(text, "\n", "\r\n"))
 }
 
@@ -186,9 +204,11 @@ func utf16LE(s string) []byte {
 	units := utf16.Encode([]rune(s))
 	out := make([]byte, 2, 2+2*len(units))
 	binary.LittleEndian.PutUint16(out, byteOrderMark)
+
 	for _, u := range units {
 		out = binary.LittleEndian.AppendUint16(out, u)
 	}
+
 	return out
 }
 
@@ -199,9 +219,12 @@ func WindowsQuote(s string) string {
 	if s != "" && !strings.ContainsAny(s, " \t\"") {
 		return s
 	}
+
 	var b strings.Builder
 	b.WriteByte('"')
+
 	slashes := 0
+
 	for _, r := range s {
 		switch r {
 		case '\\':
@@ -214,9 +237,12 @@ func WindowsQuote(s string) string {
 		default:
 			slashes = 0
 		}
+
 		b.WriteRune(r)
 	}
+
 	b.WriteString(strings.Repeat(`\`, slashes))
 	b.WriteByte('"')
+
 	return b.String()
 }

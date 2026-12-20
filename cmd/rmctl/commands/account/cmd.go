@@ -33,12 +33,16 @@ func Commands(env *cliutil.Env) []*cobra.Command {
 	}
 }
 
+// service returns the account service of the command's profile.
 func service(cmd *cobra.Command, env *cliutil.Env) (port.Account, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Account { return s.Account })
 }
 
+// newRegister builds the register command, which links this computer to the cloud account with a
+// one-time code.
 func newRegister(env *cliutil.Env) *cobra.Command {
 	var replace bool
+
 	cmd := &cobra.Command{
 		Use:     "register <code>",
 		GroupID: GroupID,
@@ -62,18 +66,24 @@ func newRegister(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = acc.Register(cmd.Context(), args[0], replace); err != nil {
 				return fmt.Errorf("register: %w", err)
 			}
+
 			return env.Emit(cmd, output.Result{Doc: output.Doc{output.Body{Text: "registered"}}})
 		},
 	}
 	cmd.Flags().BoolVar(&replace, "replace", false, "replace a token the profile already holds")
+
 	return cmd
 }
 
+// newLogout builds the logout command, which forgets the device token and optionally revokes it in the
+// cloud.
 func newLogout(env *cliutil.Env) *cobra.Command {
 	var revoke bool
+
 	cmd := &cobra.Command{
 		Use:     "logout",
 		GroupID: GroupID,
@@ -93,17 +103,21 @@ func newLogout(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = acc.Logout(cmd.Context(), revoke); err != nil {
 				return fmt.Errorf("logout: %w", err)
 			}
+
 			msg := "logged out"
 			if revoke {
 				msg = "revoked and logged out"
 			}
+
 			return env.Emit(cmd, output.Result{Doc: output.Doc{output.Body{Text: msg}}})
 		},
 	}
 	cmd.Flags().BoolVar(&revoke, "revoke", false, "remove the device from the account first")
+
 	return cmd
 }
 
@@ -115,6 +129,7 @@ type infoView struct {
 	Secrets    string `json:"secrets,omitempty"`
 }
 
+// newAccount builds the account command, which shows the signed-in account.
 func newAccount(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "account",
@@ -136,10 +151,12 @@ func newAccount(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			info, err := acc.Info(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("account: %w", err)
 			}
+
 			view := infoView{Registered: info.Registered, Level: info.Plan.Level, SyncScope: info.Plan.SyncScope}
 			// The token store is part of the answer: one that cannot be read —
 			// a locked Keychain, an unreadable token file — fails the command
@@ -148,11 +165,14 @@ func newAccount(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			st, err := secrets.Status(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("account: token store: %w", err)
 			}
+
 			view.Secrets = string(st.Backend)
+
 			return env.Emit(cmd, output.Result{JSON: view, Doc: output.Doc{output.Record{Fields: []output.Field{
 				{Key: keyRegistered, Value: output.Bool(view.Registered)},
 				{Key: "level", Value: output.Text(view.Level)},

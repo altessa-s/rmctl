@@ -38,10 +38,12 @@ func TestPassUnicodeForms(t *testing.T) {
 	if err := f.files.Rename(filepath.Join(dir, cafeNFD+".pdf"), filepath.Join(dir, cafeNFC+".pdf")); err != nil {
 		t.Fatal(err)
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{}))
 	// The tablet writes the name in the other form: no rename.
 	f.replace(porttest.Doc{ID: "d1aaaaaa", Name: cafeNFD, Parent: "f0aaaaaa", Ext: "pdf", Body: []byte("%PDF cafe")})
 	want(t, f.pass(port.MirrorRunOptions{}))
+
 	if _, ok := f.local(cafeNFC + ".pdf"); !ok || len(f.cloud.Records()) != 2 {
 		t.Fatalf("the file moved, or a document was made: %d records", len(f.cloud.Records()))
 	}
@@ -54,6 +56,7 @@ type hiding struct {
 	hide string
 }
 
+// Scan lists the directory through the wrapped disk and drops the entry whose path equals hide.
 func (h hiding) Scan(dir string, prune func(string) bool) ([]port.LocalEntry, error) {
 	all, err := h.MirrorFiles.Scan(dir, prune)
 	return slices.DeleteFunc(all, func(e port.LocalEntry) bool { return e.Path == h.hide }), err
@@ -73,14 +76,18 @@ func TestPassTrashesNoFileThatIsBack(t *testing.T) {
 	f.pass(port.MirrorRunOptions{})
 	d := f.deps(true, porttest.NewClock(now))
 	d.Disk = hiding{MirrorFiles: f.disk, hide: "Paper.pdf"}
+
 	p, err := mirror.NewEngine(d).Pass(t.Context(), f.spec, port.MirrorRunOptions{})
 	if err != nil || p.Pending != 1 {
 		t.Fatalf("%v %+v", err, p)
 	}
+
 	want(t, p, "skip Paper.pdf")
+
 	if _, trashed := f.path("d1aaaaaa"); trashed {
 		t.Fatal("the document of a file still there went to the trash")
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{}))
 }
 
@@ -94,10 +101,12 @@ func TestPassMoveNeverReplaces(t *testing.T) {
 	d := f.deps(true, porttest.NewClock(now))
 	d.Disk = hiding{MirrorFiles: f.disk, hide: "Renamed.pdf"}
 	f.pdfFile("Renamed.pdf", "%PDF mine", 1, time10)
+
 	p, err := mirror.NewEngine(d).Pass(t.Context(), f.spec, port.MirrorRunOptions{})
 	if err == nil || len(p.Actions) != 1 || p.Actions[0].Kind != port.MirrorMoveLocal || p.Actions[0].Err == nil {
 		t.Fatalf("%v\n%s", err, actions(p))
 	}
+
 	if got, _ := f.local("Renamed.pdf"); got != "%PDF mine" {
 		t.Fatalf("replaced: %q", got)
 	}
@@ -110,9 +119,12 @@ type putHook struct {
 	puts   int
 }
 
+// Put counts the call, runs the before hook with the call number, and then uploads through the
+// wrapped writer.
 func (w *putHook) Put(ctx context.Context, local, dest string, opts port.PutOptions, progress port.Progress) (domain.Item, error) {
 	w.puts++
 	w.before(w.puts)
+
 	return w.Writer.Put(ctx, local, dest, opts, progress)
 }
 
@@ -123,6 +135,7 @@ func TestPassCheckpointsTheJournal(t *testing.T) {
 	f := setup(t, true)
 	f.pdfFile("A.pdf", "%PDF a", 1, time10)
 	f.pdfFile("B.pdf", "%PDF b", 1, time10)
+
 	timer := porttest.NewTimer(now)
 	d := f.deps(true, timer)
 	hook := &putHook{Writer: d.Writer}
@@ -130,14 +143,18 @@ func TestPassCheckpointsTheJournal(t *testing.T) {
 		if n == 2 && len(f.items()) != 1 {
 			t.Errorf("the journal before the second upload: %v", f.items())
 		}
+
 		timer.Jump(time.Minute)
 	}
 	d.Writer = hook
+
 	p, err := mirror.NewEngine(d).Pass(t.Context(), f.spec, port.MirrorRunOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	want(t, p, "upload A.pdf", "upload B.pdf")
+
 	if len(f.items()) != 2 {
 		t.Fatalf("journal: %v", f.items())
 	}
@@ -155,7 +172,9 @@ func TestRunRefusesOverlappingMirrors(t *testing.T) {
 		port.MirrorSpec{Name: "folder", Dir: "/c", Folder: "/A/x"},
 		port.MirrorSpec{Name: "other", Dir: "/b", Folder: "/A/x", Profile: "work"},
 	)
+
 	var reported []string
+
 	err := s.s.Run(t.Context(), port.MirrorSelection{All: true}, port.MirrorRunOptions{}, func(p port.MirrorPass) {
 		if errors.Is(p.Err, port.ErrMirrorExists) {
 			reported = append(reported, p.Mirror)
@@ -164,14 +183,18 @@ func TestRunRefusesOverlappingMirrors(t *testing.T) {
 	if !errors.Is(err, port.ErrMirrorExists) || slices.Compare(reported, []string{"inner", "folder"}) != 0 {
 		t.Fatal(err, reported)
 	}
+
 	if got := s.engines.open[""].passes; slices.Compare(got, []string{":a"}) != 0 {
 		t.Fatal(got)
 	}
 	// Watched, the refused mirror is said once and not started.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A"}, port.MirrorSpec{Name: "inner", Dir: "/a/sub", Folder: "/B"})
+
 	refused := make(chan string, 4)
+
 	done := make(chan error, 1)
 	go func() {
 		done <- s.s.Run(ctx, port.MirrorSelection{All: true}, port.MirrorRunOptions{Watch: true}, func(p port.MirrorPass) {
@@ -180,25 +203,33 @@ func TestRunRefusesOverlappingMirrors(t *testing.T) {
 			}
 		})
 	}()
+
 	if got := recv(t, refused); got != "inner" {
 		t.Fatal(got)
 	}
+
 	if got := recv(t, s.engines.watched); got != "a@/A" {
 		t.Fatal(got)
 	}
+
 	if !s.timer.WaitSleepers(ctx, 1) {
 		t.Fatal("no sleeper")
 	}
+
 	s.timer.Wake()
+
 	if !s.timer.WaitSleepers(ctx, 1) {
 		t.Fatal("no sleeper")
 	}
+
 	select {
 	case got := <-refused:
 		t.Fatalf("said again: %s", got)
 	default:
 	}
+
 	cancel()
+
 	if err = <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -211,9 +242,12 @@ func TestRunWatchRetriesTheEngine(t *testing.T) {
 	s := newService(t)
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A", Profile: "late"})
 	s.engines.failOpens = 2
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	failed := make(chan string, 4)
+
 	done := make(chan error, 1)
 	go func() {
 		done <- s.s.Run(ctx, port.MirrorSelection{Names: []string{"a"}}, port.MirrorRunOptions{Watch: true}, func(p port.MirrorPass) {
@@ -222,17 +256,23 @@ func TestRunWatchRetriesTheEngine(t *testing.T) {
 			}
 		})
 	}()
+
 	for range 2 {
 		recv(t, failed)
+
 		if !s.timer.WaitSleepers(ctx, 1) {
 			t.Fatal("no sleeper")
 		}
+
 		s.timer.Wake()
 	}
+
 	if got := recv(t, s.engines.watched); got != "a@/A" {
 		t.Fatal(got)
 	}
+
 	cancel()
+
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}

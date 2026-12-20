@@ -20,6 +20,7 @@ var ErrRenderLite error = renderLiteError{}
 // renderLiteError is ErrRenderLite.
 type renderLiteError struct{}
 
+// Error returns the message of the error.
 func (renderLiteError) Error() string {
 	return "rmctl-lite renders no documents (rendering is in rmctl, the full build)"
 }

@@ -38,23 +38,30 @@ func BuildTree(tree *domain.Tree, root domain.ItemID, includeTrashed bool) TreeN
 		trashed := tree.IsTrashed(it.ID)
 		return output.Node{Cells: []output.Cell{NameCell(it, trashed), output.Text(string(it.Kind)).With(output.Muted), output.ID(string(it.ID))}}
 	}
+
 	var walk func(parent domain.ItemID, depth int) []output.Node
+
 	walk = func(parent domain.ItemID, depth int) []output.Node {
 		var nodes []output.Node
+
 		for _, it := range tree.Children(parent, includeTrashed) {
 			if seen[it.ID] {
 				continue
 			}
+
 			seen[it.ID] = true
 			if depth == 0 && tree.Stranded(it) {
 				out.Stranded++
 			}
+
 			n := node(it)
 			n.Children = walk(it.ID, depth+1)
 			nodes = append(nodes, n)
 		}
+
 		return nodes
 	}
+
 	out.Nodes = walk(root, 0)
 	if root != domain.RootID {
 		return out
@@ -64,42 +71,53 @@ func BuildTree(tree *domain.Tree, root domain.ItemID, includeTrashed bool) TreeN
 		if seen[it.ID] || (!includeTrashed && tree.IsTrashed(it.ID)) {
 			continue
 		}
+
 		seen[it.ID] = true
 		out.Stranded++
 		n := node(it)
 		n.Children = walk(it.ID, 1)
 		out.Nodes = append(out.Nodes, n)
 	}
+
 	return out
 }
 
 // TreeJSON is the items below root as nested nodes.
 func TreeJSON(tree *domain.Tree, root domain.ItemID, includeTrashed bool) []TreeNode {
 	seen := map[domain.ItemID]bool{}
+
 	var walk func(parent domain.ItemID) []TreeNode
+
 	walk = func(parent domain.ItemID) []TreeNode {
 		var nodes []TreeNode
+
 		for _, it := range tree.Children(parent, includeTrashed) {
 			if seen[it.ID] {
 				continue
 			}
+
 			seen[it.ID] = true
 			nodes = append(nodes, TreeNode{ItemView: View(tree, it), Children: walk(it.ID)})
 		}
+
 		return nodes
 	}
+
 	nodes := walk(root)
 	if root == domain.RootID {
 		for _, it := range tree.Items() {
 			if seen[it.ID] || (!includeTrashed && tree.IsTrashed(it.ID)) {
 				continue
 			}
+
 			seen[it.ID] = true
 			nodes = append(nodes, TreeNode{ItemView: View(tree, it), Children: walk(it.ID)})
 		}
 	}
+
 	if nodes == nil {
 		nodes = []TreeNode{}
 	}
+
 	return slices.Clip(nodes)
 }

@@ -39,21 +39,26 @@ func printEdited(cmd *cobra.Command, env *cliutil.Env, done string, edited []por
 		{Title: "id", Role: output.RoleID},
 		{Title: "pinned", Detail: true},
 	}}
+
 	for _, e := range edited {
 		action := done
 		if !e.Changed {
 			action = "unchanged"
+
 			cliutil.Notef(cmd.ErrOrStderr(), "%s is already as asked; nothing to change", e.Item.Name)
 		}
+
 		views = append(views, editedView{Action: action, Changed: e.Changed, Item: cliutil.View(nil, e.Item)})
 		t.Rows = append(t.Rows, []output.Cell{
 			output.Text(action), cliutil.NameCell(e.Item, false), output.Text(string(e.Item.Kind)),
 			output.Text(strings.Join(e.Item.Tags, ",")), output.ID(string(e.Item.ID)), output.Bool(e.Item.Pinned),
 		})
 	}
+
 	return env.Emit(cmd, output.Result{JSON: views, Doc: output.Doc{t}})
 }
 
+// newRename builds the rename command.
 func newRename(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "rename <path|id> <new name>",
@@ -77,23 +82,28 @@ func newRename(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Rename %s to %q?", args[0], args[1])); err != nil {
 				return err
 			}
+
 			e, err := w.Rename(cmd.Context(), args[0], args[1])
 			if err != nil {
 				return fmt.Errorf("rename: %w", err)
 			}
+
 			return printEdited(cmd, env, "renamed", []port.Edited{e})
 		},
 	}
 }
 
+// newPin builds the pin command, or the unpin command when on is false.
 func newPin(env *cliutil.Env, on bool) *cobra.Command {
 	use, verb, done := "pin", "Pin", "pinned"
 	if !on {
 		use, verb, done = "unpin", "Unpin", "unpinned"
 	}
+
 	return &cobra.Command{
 		Use:     use + " <path|id>...",
 		GroupID: GroupID,
@@ -112,18 +122,22 @@ func newPin(env *cliutil.Env, on bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("%s %s?", verb, describe(args))); err != nil {
 				return err
 			}
+
 			edited, err := w.Pin(cmd.Context(), args, on)
 			if err != nil {
 				return fmt.Errorf("%s: %w", use, err)
 			}
+
 			return printEdited(cmd, env, done, edited)
 		},
 	}
 }
 
+// newTag builds the tag command group.
 func newTag(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "tag <command>",
@@ -142,15 +156,19 @@ func newTag(env *cliutil.Env) *cobra.Command {
 		},
 	}
 	cmd.AddCommand(newTagEdit(env, true), newTagEdit(env, false))
+
 	return cmd
 }
 
+// newTagEdit builds the tag add command, or the tag rm command when add is false.
 func newTagEdit(env *cliutil.Env, add bool) *cobra.Command {
 	var tags []string
+
 	use, short, done, question := "add", "Add tags to documents", "tagged", "Tag %s with %s?"
 	if !add {
 		use, short, done, question = "rm", "Take tags off documents", "untagged", "Take %[2]s off %[1]s?"
 	}
+
 	cmd := &cobra.Command{
 		Use:   use + " <path|id>... --tag <tag>...",
 		Short: short,
@@ -166,30 +184,37 @@ func newTagEdit(env *cliutil.Env, add bool) *cobra.Command {
 			if len(tags) == 0 {
 				return cliutil.Usagef("%s: name the tags with --tag", cmd.CommandPath())
 			}
+
 			for _, t := range tags {
 				if strings.TrimSpace(t) == "" {
 					return cliutil.Usagef("%s: a tag is not empty", cmd.CommandPath())
 				}
 			}
+
 			w, err := writer(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf(question, describe(args), strings.Join(tags, ", "))); err != nil {
 				return err
 			}
+
 			var edited []port.Edited
 			if add {
 				edited, err = w.Tag(cmd.Context(), args, tags, nil)
 			} else {
 				edited, err = w.Tag(cmd.Context(), args, nil, tags)
 			}
+
 			if err != nil {
 				return fmt.Errorf("tag %s: %w", use, err)
 			}
+
 			return printEdited(cmd, env, done, edited)
 		},
 	}
 	cmd.Flags().StringArrayVar(&tags, "tag", nil, "a tag (repeat for several)")
+
 	return cmd
 }

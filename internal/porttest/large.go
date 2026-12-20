@@ -20,6 +20,7 @@ func (c *Cloud) AddLarge(folders, perFolder int) {
 	records := make([]domain.Record, 0, folders*(perFolder+1))
 	for i := range folders {
 		fid := domain.ItemID(fmt.Sprintf("f%07d-0000-4000-8000-000000000000", i))
+
 		records = append(records, c.Record(Doc{ID: fid, Name: fmt.Sprintf("Folder %d", i), Folder: true}))
 		for j := range perFolder {
 			did := domain.ItemID(fmt.Sprintf("d%03d%04d-0000-4000-8000-000000000000", i, j))
@@ -27,5 +28,6 @@ func (c *Cloud) AddLarge(folders, perFolder int) {
 				Tags: []string{fmt.Sprintf("t%d", j%largeTags)}}))
 		}
 	}
+
 	c.SetRoot(append(c.Records(), records...))
 }

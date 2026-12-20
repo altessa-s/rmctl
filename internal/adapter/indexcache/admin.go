@@ -60,9 +60,11 @@ func NewAdmin(profiles Profiles, settings Settings, log *slog.Logger) *Admin {
 	if profiles == nil {
 		panic("indexcache: profiles are required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Admin{profiles: profiles, settings: settings, log: log}
 }
 
@@ -72,10 +74,12 @@ func (a *Admin) names(all bool) []string {
 	if !all {
 		return []string{a.settings.Profile}
 	}
+
 	names := a.profiles.Names()
 	if slices.Contains(names, a.settings.Profile) {
 		return names
 	}
+
 	return append(names, a.settings.Profile)
 }
 
@@ -90,8 +94,10 @@ func (a *Admin) Status(_ context.Context, all bool) (port.CacheReport, error) {
 		if err != nil {
 			return port.CacheReport{}, err
 		}
+
 		report.Profiles = append(report.Profiles, pc)
 	}
+
 	return report, nil
 }
 
@@ -101,24 +107,30 @@ func status(profiles Profiles, name string, log *slog.Logger) (port.ProfileCache
 	if err != nil {
 		return port.ProfileCache{}, err
 	}
+
 	bytes, entries := store.Usage()
+
 	pc := port.ProfileCache{Profile: name, Dir: store.Dir(), Bytes: bytes, Budget: store.Budget(), BudgetSource: store.BudgetSource(), Entries: entries}
 	if p, ok := readPointer(store, log); ok {
 		pc.RootHash, pc.RootGeneration, pc.Confirmed = p.Hash, p.Generation, p.Confirmed
 	}
+
 	return pc, nil
 }
 
 // Clear implements port.Cache.
 func (a *Admin) Clear(_ context.Context, all bool) ([]string, error) {
 	names := a.names(all)
+
 	errs := make([]error, 0, len(names))
 	for _, name := range names {
 		store, err := a.profiles.Open(name)
 		if err == nil {
 			err = store.Clear()
 		}
+
 		errs = append(errs, err)
 	}
+
 	return names, errors.Join(errs...)
 }

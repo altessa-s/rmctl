@@ -13,8 +13,12 @@ import (
 	"github.com/altessa-s/rmctl/internal/adapter/config"
 )
 
+// TestParseSize pins that ParseSize accepts binary and decimal units, fractions, spaces and bare
+// byte counts, and rejects empty input, a missing number, unknown units, negatives, repeated dots
+// and values that overflow int64.
 func TestParseSize(t *testing.T) {
 	t.Parallel()
+
 	for in, want := range map[string]int64{
 		"512MiB":   512 << 20,
 		"4GiB":     4 << 30,
@@ -36,6 +40,7 @@ func TestParseSize(t *testing.T) {
 			t.Errorf("ParseSize(%q) = %d, %v; want %d", in, got, ok, want)
 		}
 	}
+
 	for _, in := range []string{"", "GiB", "4XB", "-1GiB", "1.2.3MiB", "4 G iB", "99999999999TiB", "lots", "9223372036854775808"} {
 		if got, ok := config.ParseSize(in); ok {
 			t.Errorf("ParseSize(%q) = %d, accepted", in, got)
@@ -43,10 +48,14 @@ func TestParseSize(t *testing.T) {
 	}
 }
 
+// TestCacheBudget pins the order of the cache budget: environment, then the profile's table, then
+// the global table, then the default, with zero meaning unlimited and the source reported.
 func TestCacheBudget(t *testing.T) {
 	t.Parallel()
+
 	dirs := config.BaseDirs{Config: "/cfg", Cache: "/cache"}
 	path := filepath.Join("/cfg", "rmctl", "config.toml")
+
 	const (
 		global   = "[cache]\nbudget = \"2GiB\"\n"
 		override = "[profiles.work.cache]\nbudget = \"4GiB\"\n"
@@ -72,14 +81,17 @@ func TestCacheBudget(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			env := map[string]string{}
 			if tt.env != "" {
 				env[config.EnvCacheBudget] = tt.env
 			}
+
 			cfg, err := config.LoadFrom(env, tt.profile, dirs, files(map[string]string{path: tt.file}))
 			if err != nil || cfg.CacheBudget != tt.want || cfg.CacheBudgets.Of(tt.profile) != tt.want {
 				t.Fatalf("%+v %v, want %+v", cfg.CacheBudget, err, tt.want)
 			}
+
 			if cfg.CacheBudget.Unlimited() != (tt.want.Bytes == 0) {
 				t.Fatalf("unlimited %v", cfg.CacheBudget.Unlimited())
 			}
@@ -91,13 +103,16 @@ func TestCacheBudget(t *testing.T) {
 // every profile need.
 func TestCacheBudgetsOfEveryProfile(t *testing.T) {
 	t.Parallel()
+
 	dirs := config.BaseDirs{Config: "/cfg", Cache: "/cache"}
 	path := filepath.Join("/cfg", "rmctl", "config.toml")
 	file := "[cache]\nbudget = \"2GiB\"\n\n[profiles.work.cache]\nbudget = \"4GiB\"\n\n[profiles.archive.cache]\nbudget = \"0\"\n"
+
 	cfg, err := config.LoadFrom(nil, "home", dirs, files(map[string]string{path: file}))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	for profile, want := range map[string]config.Budget{
 		"home":    {Bytes: 2 << 30, Source: config.SourceConfig},
 		"work":    {Bytes: 4 << 30, Source: config.SourceProfile},
@@ -108,14 +123,19 @@ func TestCacheBudgetsOfEveryProfile(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", profile, got, want)
 		}
 	}
+
 	if got := (config.Budgets{}).Of("work"); got != (config.Budget{Bytes: config.DefaultCacheBudget, Source: config.SourceDefault}) {
 		t.Fatalf("no configuration: %+v", got)
 	}
 }
 
+// TestCacheBudgetRefused pins that a budget that is not a size, is under one mebibyte, or is a
+// fraction of a byte other than zero is an error.
 func TestCacheBudgetRefused(t *testing.T) {
 	t.Parallel()
+
 	dirs := config.BaseDirs{Config: "/cfg", Cache: "/cache"}
+
 	path := filepath.Join("/cfg", "rmctl", "config.toml")
 	for name, tc := range map[string]struct {
 		file string
@@ -139,6 +159,7 @@ func TestCacheBudgetRefused(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+
 	_, err := config.LoadFrom(map[string]string{config.EnvCacheBudget: "512KiB"}, "work", dirs, nil)
 	if err == nil || !strings.Contains(err.Error(),
 		`RMCTL_CACHE_BUDGET = "512KiB": a budget is a size of at least 1MiB, such as "512MiB" or "4GiB", or 0 for no limit`) {

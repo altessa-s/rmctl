@@ -13,11 +13,13 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
+// entryView is the printable form of one entry of an archive.
 type entryView struct {
 	Name string `json:"name"`
 	Size int64  `json:"size"`
 }
 
+// documentView is the printable form of one document of an archive.
 type documentView struct {
 	ID      string      `json:"id"`
 	Name    string      `json:"name"`
@@ -26,6 +28,7 @@ type documentView struct {
 	Entries []entryView `json:"entries"`
 }
 
+// archiveView is the printable form of an archive.
 type archiveView struct {
 	Path      string         `json:"path"`
 	Documents []documentView `json:"documents"`
@@ -34,6 +37,7 @@ type archiveView struct {
 // New returns the rmdoc command.
 func New(env *cliutil.Env) *cobra.Command {
 	var raw bool
+
 	cmd := &cobra.Command{
 		Use:     "rmdoc <file.rmdoc>",
 		GroupID: cliutil.GroupRead,
@@ -57,18 +61,24 @@ func New(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			report, err := a.Inspect(cmd.Context(), args[0])
 			if err != nil {
 				return cliutil.PagesErr("rmdoc", err)
 			}
+
 			v := view(report, raw)
+
 			return env.Emit(cmd, output.Result{JSON: v, Doc: doc(v)})
 		},
 	}
 	cmd.Flags().BoolVar(&raw, "raw", false, "print document names unmasked")
+
 	return cliutil.WithAccess(cmd, cliutil.AccessOffline)
 }
 
+// view converts an archive report into its printable form. With raw set, it adds the unprocessed
+// values.
 func view(r port.ArchiveReport, raw bool) archiveView {
 	v := archiveView{Path: r.Path, Documents: []documentView{}}
 	for _, d := range r.Documents {
@@ -76,13 +86,16 @@ func view(r port.ArchiveReport, raw bool) archiveView {
 		if !raw {
 			name = cliutil.MaskName(name)
 		}
+
 		dv := documentView{ID: string(d.ID), Name: name, Kind: string(d.Kind), Entries: []entryView{}}
 		for _, e := range d.Entries {
 			dv.Entries = append(dv.Entries, entryView{Name: e.Name, Size: e.Size})
 			dv.Size += e.Size
 		}
+
 		v.Documents = append(v.Documents, dv)
 	}
+
 	return v
 }
 
@@ -94,18 +107,22 @@ func doc(v archiveView) output.Doc {
 		{Key: "documents", Value: output.Count(len(v.Documents))},
 	}}
 	tree := output.Tree{}
+
 	for _, d := range v.Documents {
 		name := output.Text(d.Name)
 		if d.Name == "" {
 			name = output.Text("(no readable .metadata)").With(output.Muted)
 		}
+
 		n := output.Node{Cells: []output.Cell{
 			name, output.Text(d.Kind).With(output.Muted), output.ID(d.ID), output.Count(len(d.Entries)), output.Size(d.Size),
 		}}
 		for _, e := range d.Entries {
 			n.Children = append(n.Children, output.Node{Cells: []output.Cell{output.Text(e.Name), output.Size(e.Size)}})
 		}
+
 		tree.Nodes = append(tree.Nodes, n)
 	}
+
 	return output.Doc{rec, tree}
 }

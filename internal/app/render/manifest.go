@@ -27,10 +27,12 @@ func fingerprint(opts port.RenderOptions) string {
 	if opts.NoTemplates {
 		templates = "no-templates"
 	}
+
 	f := fmt.Sprintf("%s/%s/%s", opts.Mode, opts.Paper, templates)
 	if opts.Grain != "" && opts.Grain != port.PDFGrainMask {
 		f += "/grain-" + string(opts.Grain)
 	}
+
 	return f
 }
 
@@ -40,5 +42,6 @@ func writeManifest(ctx context.Context, files port.LocalFiles, dir string, docs 
 	if err := outdir.Write(ctx, files, dir, ManifestName, docs); err != nil {
 		return fmt.Errorf("record the drawing in %s: %w", filepath.Join(dir, ManifestName), err)
 	}
+
 	return nil
 }

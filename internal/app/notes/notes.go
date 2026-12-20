@@ -63,6 +63,7 @@ func New(lib *library.Library, reader *pages.Reader, files port.LocalFiles) *Ser
 	case files == nil:
 		panic("notes: LocalFiles is required")
 	}
+
 	return &Service{lib: lib, reader: reader, files: files}
 }
 
@@ -79,9 +80,11 @@ func fingerprint(opts port.NoteOptions, allDocs bool) string {
 	if opts.PDFLink != "" {
 		f += "/link=" + opts.PDFLink
 	}
+
 	if allDocs {
 		f += "/all-docs"
 	}
+
 	return f
 }
 
@@ -121,33 +124,41 @@ func (s *Service) NotesTree(
 	if err := opts.Unreadable.Validate(); err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	link, err := domain.ParsePageLink(opts.PDFLink)
 	if err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	lib, _, err := s.lib.Load(ctx)
 	if err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	top, name, err := outdir.Top(lib, query, ErrNotFolder)
 	if err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	if dir == "" {
 		dir = name
 	}
+
 	if err = s.files.MkdirAll(dir); err != nil {
 		return port.NotesTreeReport{}, err
 	}
+
 	plan := outdir.Plan(lib, top, dir, tree.All, noteExt)
 	options := fingerprint(opts, tree.AllDocs)
 	old := outdir.Read(s.files, dir, RecordName)
+
 	recorded, dropped := outdir.Pruned(old, dir, plan, options)
 	if dropped {
 		if err = s.writeRecord(ctx, dir, recorded); err != nil {
 			return port.NotesTreeReport{}, err
 		}
 	}
+
 	jobs := tree.Jobs
 	if jobs < 1 {
 		jobs = DefaultJobs
@@ -157,6 +168,7 @@ func (s *Service) NotesTree(
 		key := outdir.Key(dir, plan[i].Path)
 		prev, had := old[key]
 		e, known := recorded[key]
+
 		d := s.noteOne(ctx, job{
 			Planned: plan[i], rel: strings.TrimSuffix(key, "."+noteExt), link: link, policy: opts.Unreadable,
 			always: tree.AllDocs || (had && !prev.Empty && prev.ID == plan[i].Document.ID),
@@ -165,27 +177,35 @@ func (s *Service) NotesTree(
 		if d.Err != nil && ctx.Err() != nil {
 			return d, ctx.Err()
 		}
+
 		return d, nil
 	})
 	report := port.NotesTreeReport{Dir: dir, Documents: finished}
 	changed := remember(recorded, dir, finished, options)
+
 	var perr error
+
 	if err == nil {
 		var gone bool
+
 		report.Moved, report.Left, gone, perr = s.orphans(dir, plan, recorded, tree.Prune)
 		changed = changed || gone
 	}
+
 	if changed {
 		if werr := s.writeRecord(ctx, dir, recorded); werr != nil {
 			return report, errors.Join(err, perr, werr)
 		}
 	}
+
 	if err = errors.Join(err, perr); err != nil {
 		return report, err
 	}
+
 	if failed := report.Count(port.NoteFailed); failed > 0 {
 		return report, fmt.Errorf("%d of %d %w", failed, len(report.Documents), ErrDocumentsFailed)
 	}
+
 	return report, nil
 }
 
@@ -198,46 +218,57 @@ func (s *Service) noteOne(ctx context.Context, j job) port.NotedDocument {
 		d.Status, d.Err = port.NoteFailed, err
 		return d
 	}
+
 	if j.keep && !doc.Modified.IsZero() {
 		if j.empty {
 			d.Status = port.NoteSkipped
 			return d
 		}
+
 		mtime, exists, err := s.files.ModTime(j.Path)
 		if err != nil {
 			return fail(err)
 		}
+
 		if exists && outdir.SameTime(mtime, doc.Modified) {
 			d.Status = port.NoteUnchanged
 			return d
 		}
 	}
+
 	read, err := s.reader.Read(ctx, doc, nil, j.policy)
 	if err != nil {
 		return fail(err)
 	}
+
 	d.Diagnostics = port.Diagnostics(read)
+
 	d.Highlights = domain.Highlights(read)
 	if d.Highlights == 0 && !j.always {
 		d.Status = port.NoteSkipped
 		return d
 	}
+
 	note := domain.Note{Item: doc, Path: j.LibraryPath, Pages: read, Link: j.link, Rel: j.rel}
 	if err = s.files.MkdirAll(filepath.Dir(j.Path)); err != nil {
 		return fail(err)
 	}
+
 	if err = s.files.Produce(ctx, j.Path, func(w io.Writer) error {
 		_, werr := io.WriteString(w, note.Markdown())
 		return werr
 	}); err != nil {
 		return fail(err)
 	}
+
 	if !doc.Modified.IsZero() {
 		if err = s.files.SetModTime(j.Path, doc.Modified); err != nil {
 			return fail(fmt.Errorf("set the modification time of %s: %w", j.Path, err))
 		}
 	}
+
 	d.Status = port.NoteWritten
+
 	return d
 }
 
@@ -247,20 +278,25 @@ func (s *Service) noteOne(ctx context.Context, j job) port.NotedDocument {
 // nothing to compare it with.
 func remember(recorded map[string]outdir.Entry, dir string, docs []port.NotedDocument, opts string) bool {
 	changed := false
+
 	for _, d := range docs {
 		if d.Document.Modified.IsZero() || (d.Status != port.NoteWritten && d.Status != port.NoteSkipped) {
 			continue
 		}
+
 		e := outdir.EntryOf(d.Document, opts)
 		e.Empty = d.Status == port.NoteSkipped
 		e.Partial = len(d.Diagnostics.Unreadable) > 0
+
 		key := outdir.Key(dir, d.Path)
 		if prev, ok := recorded[key]; ok && prev.Matches(d.Document, opts) && prev.Empty == e.Empty && prev.Partial == e.Partial {
 			continue
 		}
+
 		recorded[key] = e
 		changed = true
 	}
+
 	return changed
 }
 
@@ -276,22 +312,29 @@ func (s *Service) orphans(dir string, plan []outdir.Planned, recorded map[string
 	for _, p := range plan {
 		planned[outdir.Key(dir, p.Path)] = true
 	}
+
 	var errs []error
+
 	for _, key := range slices.Sorted(maps.Keys(recorded)) {
 		if planned[key] {
 			continue
 		}
+
 		local := filepath.FromSlash(key)
 		if e := recorded[key]; e.Empty || !filepath.IsLocal(local) || filepath.Ext(local) != "."+noteExt {
 			delete(recorded, key)
+
 			changed = true
+
 			continue
 		}
+
 		path := filepath.Join(dir, local)
 		if !prune {
 			left = append(left, path)
 			continue
 		}
+
 		_, isDir, exists, serr := s.files.Stat(path)
 		switch {
 		case serr != nil:
@@ -303,15 +346,20 @@ func (s *Service) orphans(dir string, plan []outdir.Planned, recorded map[string
 				errs = append(errs, merr)
 				continue
 			}
+
 			if rerr := s.files.Rename(path, to); rerr != nil {
 				errs = append(errs, rerr)
 				continue
 			}
+
 			moved = append(moved, to)
 		}
+
 		delete(recorded, key)
+
 		changed = true
 	}
+
 	return moved, left, changed, errors.Join(errs...)
 }
 
@@ -320,5 +368,6 @@ func (s *Service) writeRecord(ctx context.Context, dir string, docs map[string]o
 	if err := outdir.Write(ctx, s.files, dir, RecordName, docs); err != nil {
 		return fmt.Errorf("record the notes in %s: %w", filepath.Join(dir, RecordName), err)
 	}
+
 	return nil
 }

@@ -55,6 +55,7 @@ var _ port.LocalFiles = (*MemFiles)(nil)
 func (m *MemFiles) Write(path string, data []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	m.files[filepath.Clean(path)] = slices.Clone(data)
 	delete(m.mtimes, filepath.Clean(path))
 }
@@ -63,7 +64,9 @@ func (m *MemFiles) Write(path string, data []byte) {
 func (m *MemFiles) File(path string) ([]byte, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	b, ok := m.files[filepath.Clean(path)]
+
 	return slices.Clone(b), ok
 }
 
@@ -71,12 +74,15 @@ func (m *MemFiles) File(path string) ([]byte, bool) {
 func (m *MemFiles) Paths() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return slices.Sorted(maps.Keys(m.files))
 }
 
+// fail returns the error set for method.
 func (m *MemFiles) fail(method string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	return m.Fail[method]
 }
 
@@ -85,18 +91,24 @@ func (m *MemFiles) Produce(_ context.Context, path string, write func(io.Writer)
 	if err := m.fail("Produce"); err != nil {
 		return err
 	}
+
 	path = filepath.Clean(path)
+
 	m.mu.Lock()
 	isDir := m.dirs[path]
 	m.mu.Unlock()
+
 	if isDir {
 		return fmt.Errorf("%w: %s", ErrIsDir, path)
 	}
+
 	var buf bytes.Buffer
 	if err := write(&buf); err != nil {
 		return err
 	}
+
 	m.Write(path, buf.Bytes())
+
 	return nil
 }
 
@@ -105,13 +117,18 @@ func (m *MemFiles) Stat(path string) (size int64, isDir, exists bool, err error)
 	if err := m.fail("Stat"); err != nil {
 		return 0, false, false, err
 	}
+
 	path = filepath.Clean(path)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if m.dirs[path] {
 		return 0, true, true, nil
 	}
+
 	b, ok := m.files[path]
+
 	return int64(len(b)), false, ok, nil
 }
 
@@ -120,12 +137,16 @@ func (m *MemFiles) ModTime(path string) (time.Time, bool, error) {
 	if err := m.fail("ModTime"); err != nil {
 		return time.Time{}, false, err
 	}
+
 	path = filepath.Clean(path)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if _, ok := m.files[path]; !ok {
 		return time.Time{}, false, nil
 	}
+
 	return m.mtimes[path], true, nil
 }
 
@@ -134,13 +155,18 @@ func (m *MemFiles) SetModTime(path string, mtime time.Time) error {
 	if err := m.fail("SetModTime"); err != nil {
 		return err
 	}
+
 	path = filepath.Clean(path)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if _, ok := m.files[path]; !ok {
 		return ErrNoFile
 	}
+
 	m.mtimes[path] = mtime
+
 	return nil
 }
 
@@ -149,10 +175,12 @@ func (m *MemFiles) Open(path string) (io.ReadCloser, error) {
 	if err := m.fail("Open"); err != nil {
 		return nil, err
 	}
+
 	b, ok := m.File(path)
 	if !ok {
 		return nil, ErrNoFile
 	}
+
 	return io.NopCloser(bytes.NewReader(b)), nil
 }
 
@@ -161,10 +189,12 @@ func (m *MemFiles) ReadHead(path string, n int) ([]byte, error) {
 	if err := m.fail("ReadHead"); err != nil {
 		return nil, err
 	}
+
 	b, ok := m.File(path)
 	if !ok {
 		return nil, ErrNoFile
 	}
+
 	return b[:min(n, len(b))], nil
 }
 
@@ -173,10 +203,12 @@ func (m *MemFiles) ReadTail(path string, n int) ([]byte, error) {
 	if err := m.fail("ReadTail"); err != nil {
 		return nil, err
 	}
+
 	b, ok := m.File(path)
 	if !ok {
 		return nil, ErrNoFile
 	}
+
 	return b[max(len(b)-n, 0):], nil
 }
 
@@ -185,8 +217,10 @@ func (m *MemFiles) MkdirAll(path string) error {
 	if err := m.fail("MkdirAll"); err != nil {
 		return err
 	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	for p := filepath.Clean(path); ; p = filepath.Dir(p) {
 		m.dirs[p] = true
 		if filepath.Dir(p) == p {
@@ -200,15 +234,20 @@ func (m *MemFiles) Walk(dir string) ([]string, error) {
 	if err := m.fail("Walk"); err != nil {
 		return nil, err
 	}
+
 	dir = filepath.Clean(dir)
+
 	var out []string
+
 	for _, p := range m.Paths() {
 		rel, err := filepath.Rel(dir, p)
 		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
 			continue
 		}
+
 		out = append(out, rel)
 	}
+
 	return out, nil
 }
 
@@ -217,14 +256,19 @@ func (m *MemFiles) Remove(path string) error {
 	if err := m.fail("Remove"); err != nil {
 		return err
 	}
+
 	path = filepath.Clean(path)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	if _, ok := m.files[path]; !ok {
 		return ErrNoFile
 	}
+
 	delete(m.files, path)
 	delete(m.mtimes, path)
+
 	return nil
 }
 
@@ -233,14 +277,19 @@ func (m *MemFiles) Rename(from, to string) error {
 	if err := m.fail("Rename"); err != nil {
 		return err
 	}
+
 	from, to = filepath.Clean(from), filepath.Clean(to)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
 	b, ok := m.files[from]
 	if !ok {
 		return ErrNoFile
 	}
+
 	delete(m.files, from)
+
 	m.files[to] = b
 	if t, ok := m.mtimes[from]; ok {
 		m.mtimes[to] = t
@@ -248,6 +297,7 @@ func (m *MemFiles) Rename(from, to string) error {
 	} else {
 		delete(m.mtimes, to)
 	}
+
 	return nil
 }
 
@@ -257,11 +307,13 @@ func (m *MemFiles) Stage() (string, func() error, error) {
 	if err := m.fail("Stage"); err != nil {
 		return "", nil, err
 	}
+
 	m.mu.Lock()
 	m.stages++
 	dir := fmt.Sprintf("stage-%d", m.stages)
 	m.dirs[dir] = true
 	m.mu.Unlock()
+
 	return dir, func() error {
 		m.mu.Lock()
 		for p := range m.files {
@@ -269,8 +321,10 @@ func (m *MemFiles) Stage() (string, func() error, error) {
 				delete(m.files, p)
 			}
 		}
+
 		delete(m.dirs, dir)
 		m.mu.Unlock()
+
 		return m.fail("Unstage")
 	}, nil
 }
@@ -292,8 +346,10 @@ var _ port.IDs = (*IDs)(nil)
 func (i *IDs) NewID() domain.ItemID {
 	i.mu.Lock()
 	defer i.mu.Unlock()
+
 	i.n++
 	head := (i.prefix + "00000000")[:8]
+
 	return domain.ItemID(fmt.Sprintf("%s-0000-4000-8000-%012d", head, i.n))
 }
 
@@ -316,10 +372,12 @@ var _ port.BlobCache = (*MemCache)(nil)
 func (c *MemCache) Get(hash string) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	b, ok := c.data[hash]
 	if ok {
 		c.Hits++
 	}
+
 	return slices.Clone(b), ok
 }
 
@@ -327,6 +385,7 @@ func (c *MemCache) Get(hash string) ([]byte, bool) {
 func (c *MemCache) Put(hash string, data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.data[hash] = slices.Clone(data)
 }
 
@@ -347,10 +406,12 @@ func (p PDF) Pages(path string) (int, error) {
 	if p.Err != nil {
 		return 0, p.Err
 	}
+
 	n, ok := p.Counts[path]
 	if !ok {
 		return 0, ErrNotAPDF
 	}
+
 	return n, nil
 }
 
@@ -361,6 +422,7 @@ type SizedFiles struct {
 	Size int64
 }
 
+// Stat returns the canned size and kind of any path.
 func (f SizedFiles) Stat(string) (int64, bool, bool, error) {
 	return f.Size, false, true, nil
 }

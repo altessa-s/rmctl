@@ -38,19 +38,24 @@ func NewTree(generation int64, items []Item) *Tree {
 			t.Repeated++
 			continue
 		}
+
 		t.byID[it.ID] = len(t.items)
 		t.items = append(t.items, it)
 	}
+
 	for _, it := range t.items {
 		parent := it.Parent
 		if _, ok := t.byID[parent]; !ok {
 			parent = RootID
 		}
+
 		t.children[parent] = append(t.children[parent], it.ID)
 	}
+
 	for id := range t.children {
 		t.sort(t.children[id])
 	}
+
 	return t
 }
 
@@ -66,6 +71,7 @@ func (t *Tree) Get(id ItemID) (Item, bool) {
 	if !ok {
 		return Item{}, false
 	}
+
 	return t.items[i], true
 }
 
@@ -74,7 +80,9 @@ func (t *Tree) Stranded(it Item) bool {
 	if it.Parent == RootID {
 		return false
 	}
+
 	_, ok := t.byID[it.Parent]
+
 	return !ok
 }
 
@@ -82,13 +90,16 @@ func (t *Tree) Stranded(it Item) bool {
 // includeTrashed keeps the items in the trash.
 func (t *Tree) Children(parent ItemID, includeTrashed bool) []Item {
 	var out []Item
+
 	for _, id := range t.children[parent] {
 		it := t.items[t.byID[id]]
 		if !includeTrashed && t.IsTrashed(it.ID) {
 			continue
 		}
+
 		out = append(out, it)
 	}
+
 	return out
 }
 
@@ -101,31 +112,39 @@ func (t *Tree) IsTrashed(id ItemID) bool {
 		if !ok {
 			return false
 		}
+
 		if t.items[i].trashedHere {
 			return true
 		}
+
 		id = t.items[i].Parent
 	}
+
 	return false
 }
 
 // Descendants are the items below id, not id itself, each once.
 func (t *Tree) Descendants(id ItemID) []Item {
 	var out []Item
+
 	seen := map[ItemID]bool{id: true}
+
 	queue := []ItemID{id}
 	for len(queue) > 0 {
 		next := queue[0]
 		queue = queue[1:]
+
 		for _, child := range t.children[next] {
 			if seen[child] {
 				continue
 			}
+
 			seen[child] = true
 			out = append(out, t.items[t.byID[child]])
 			queue = append(queue, child)
 		}
 	}
+
 	return out
 }
 
@@ -136,13 +155,17 @@ func (t *Tree) IsWithin(id, target ItemID) bool {
 		if id == target {
 			return true
 		}
+
 		seen[id] = true
+
 		it, ok := t.Get(id)
 		if !ok || id == RootID {
 			return false
 		}
+
 		id = it.Parent
 	}
+
 	return false
 }
 
@@ -150,17 +173,22 @@ func (t *Tree) IsWithin(id, target ItemID) bool {
 // ends the walk at the top.
 func (t *Tree) Path(id ItemID) string {
 	var parts []string
+
 	seen := map[ItemID]bool{}
 	for id != RootID && !seen[id] {
 		seen[id] = true
+
 		it, ok := t.Get(id)
 		if !ok {
 			break
 		}
+
 		parts = append(parts, it.Name)
 		id = it.Parent
 	}
+
 	slices.Reverse(parts)
+
 	return "/" + strings.Join(parts, "/")
 }
 
@@ -174,21 +202,27 @@ func (t *Tree) Resolve(query string, includeTrashed bool) (Item, bool, error) {
 	if query == "" {
 		return Item{}, false, ErrEmptyName
 	}
+
 	if strings.HasPrefix(query, "/") {
 		return t.resolvePath(query, includeTrashed)
 	}
+
 	if it, ok := t.Get(ItemID(query)); ok {
 		if !includeTrashed && t.IsTrashed(it.ID) {
 			return Item{}, false, ErrNotFound
 		}
+
 		return it, true, nil
 	}
+
 	var matches []Item
+
 	for _, it := range t.items {
 		if strings.HasPrefix(string(it.ID), query) && (includeTrashed || !t.IsTrashed(it.ID)) {
 			matches = append(matches, it)
 		}
 	}
+
 	switch len(matches) {
 	case 1:
 		return matches[0], true, nil
@@ -204,59 +238,80 @@ func (t *Tree) ResolveFolder(query string) (ItemID, error) {
 	if query == "" || query == "/" {
 		return RootID, nil
 	}
+
 	it, found, err := t.Resolve(query, false)
 	if err != nil {
 		return RootID, err
 	}
+
 	if !found {
 		return RootID, nil
 	}
+
 	if !it.Kind.IsFolder() {
 		return RootID, ErrNotAFolder
 	}
+
 	return it.ID, nil
 }
 
+// resolvePath finds the item that the path p names.
 func (t *Tree) resolvePath(p string, includeTrashed bool) (Item, bool, error) {
 	parent := RootID
+
 	var current Item
+
 	found := false
+
 	for part := range strings.SplitSeq(strings.Trim(p, "/"), "/") {
 		if part == "" {
 			continue
 		}
+
 		if found && !current.Kind.IsFolder() {
 			return Item{}, false, ErrNotAFolder
 		}
+
 		part = norm.NFC.String(part)
-		var match Item
-		var others []Item
+
+		var (
+			match  Item
+			others []Item
+		)
+
 		for _, id := range t.children[parent] {
 			child := &t.items[t.byID[id]]
 			if norm.NFC.String(child.Name) != part || (!includeTrashed && t.IsTrashed(child.ID)) {
 				continue
 			}
+
 			if match.ID == "" && others == nil {
 				match = *child
 				continue
 			}
+
 			if others == nil {
 				others = []Item{match}
 			}
+
 			others = append(others, *child)
 		}
+
 		switch {
 		case others != nil:
 			return Item{}, false, &AmbiguousError{Query: p, Candidates: others}
 		case match.ID == "":
 			return Item{}, false, ErrNotFound
 		}
+
 		current, found = match, true
 		parent = current.ID
 	}
+
 	return current, found, nil
 }
 
+// sort orders ids by name.
 func (t *Tree) sort(ids []ItemID) {
 	slices.SortStableFunc(ids, func(a, b ItemID) int {
 		x, y := t.items[t.byID[a]], t.items[t.byID[b]]
@@ -264,11 +319,14 @@ func (t *Tree) sort(ids []ItemID) {
 			if x.Kind.IsFolder() {
 				return -1
 			}
+
 			return 1
 		}
+
 		if c := cmp.Compare(strings.ToLower(norm.NFC.String(x.Name)), strings.ToLower(norm.NFC.String(y.Name))); c != 0 {
 			return c
 		}
+
 		return cmp.Compare(x.ID, y.ID)
 	})
 }

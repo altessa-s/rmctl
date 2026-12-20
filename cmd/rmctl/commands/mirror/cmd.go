@@ -62,6 +62,7 @@ func New(env *cliutil.Env) *cobra.Command {
 		newRun(env),
 		newService(env),
 	)
+
 	return cmd
 }
 
@@ -80,10 +81,12 @@ type specView struct {
 	NoDelete bool   `json:"no_delete"`
 }
 
+// viewOf converts a mirror spec into its printable form.
 func viewOf(s port.MirrorSpec) specView {
 	return specView{Name: s.Name, Dir: s.Dir, Folder: s.Folder, Profile: s.Profile, PullNew: s.PullNew, NoDelete: s.NoDelete}
 }
 
+// specAnswer converts a mirror spec into the result to print.
 func specAnswer(s port.MirrorSpec) output.Result {
 	return output.Fields(viewOf(s),
 		output.Field{Key: keyName, Value: output.Text(s.Name)},
@@ -100,11 +103,14 @@ func profileOf(s port.MirrorSpec) string {
 	if s.Profile == "" {
 		return "(the run's)"
 	}
+
 	return s.Profile
 }
 
+// newAdd builds the add command, which defines a mirror.
 func newAdd(env *cliutil.Env) *cobra.Command {
 	var spec port.MirrorSpec
+
 	cmd := &cobra.Command{
 		Use:   "add <name> <dir> <cloud-folder>",
 		Short: "Define a mirror in config.toml",
@@ -133,22 +139,28 @@ func newAdd(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			dir, err := filepath.Abs(args[1])
 			if err != nil {
 				return err
 			}
+
 			spec.Name, spec.Dir, spec.Folder, spec.Profile = args[0], dir, args[2], cliutil.Profile(cmd)
+
 			added, err := m.Add(cmd.Context(), spec)
 			if err != nil {
 				return addErr(err)
 			}
+
 			cliutil.Notef(cmd.ErrOrStderr(), "rmctl mirror run %s makes a pass (--dry-run first shows it); "+
 				"rmctl mirror service install keeps every mirror in step", added.Name)
+
 			return env.Emit(cmd, specAnswer(added))
 		},
 	}
 	cmd.Flags().BoolVar(&spec.PullNew, "pull-new", false, "draw the documents created on the tablet into _annotated/ too")
 	cmd.Flags().BoolVar(&spec.NoDelete, "no-delete", false, "carry no deletion from one side to the other")
+
 	return cmd
 }
 
@@ -157,6 +169,7 @@ func addErr(err error) error {
 	if errors.Is(err, port.ErrMirrorSpec) || errors.Is(err, port.ErrMirrorExists) {
 		return cliutil.Usage(fmt.Errorf("mirror add: %w", err))
 	}
+
 	return fmt.Errorf("mirror add: %w", err)
 }
 
@@ -171,6 +184,7 @@ type stateView struct {
 	Error        string `json:"error"`
 }
 
+// newLs builds the ls command, which lists the mirrors.
 func newLs(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "ls",
@@ -189,15 +203,18 @@ func newLs(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			states, err := m.List(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("mirror ls: %w", err)
 			}
+
 			return env.Emit(cmd, lsAnswer(states))
 		},
 	}
 }
 
+// lsAnswer converts the states of the mirrors into the result to print.
 func lsAnswer(states []port.MirrorState) output.Result {
 	t := output.Table{Columns: []output.Column{
 		{Title: "name", Role: output.RoleName},
@@ -210,6 +227,7 @@ func lsAnswer(states []port.MirrorState) output.Result {
 		{Title: "local changes", Role: output.RoleCount},
 		{Title: "state"},
 	}}
+
 	views := make([]stateView, 0, len(states))
 	for _, st := range states {
 		v := stateView{
@@ -217,6 +235,7 @@ func lsAnswer(states []port.MirrorState) output.Result {
 			LastError: st.LastError, Pending: st.Pending, LocalChanges: st.LocalChanges,
 		}
 		state := "ok"
+
 		switch {
 		case st.Err != nil:
 			v.Error, state = st.Err.Error(), st.Err.Error()
@@ -225,15 +244,18 @@ func lsAnswer(states []port.MirrorState) output.Result {
 		case st.LastError != "":
 			state = st.LastError
 		}
+
 		views = append(views, v)
 		t.Rows = append(t.Rows, []output.Cell{
 			output.Text(st.Spec.Name), output.Path(st.Spec.Dir), output.Path(st.Spec.Folder), output.Text(profileOf(st.Spec)),
 			output.Count(st.Tracked), output.Time(st.LastPass), output.Count(st.Pending), output.Count(st.LocalChanges), output.Text(state),
 		})
 	}
+
 	return output.Result{JSON: views, Doc: output.Doc{t}}
 }
 
+// newRm builds the rm command, which removes a mirror.
 func newRm(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "rm <name>",
@@ -251,14 +273,18 @@ func newRm(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			spec, err := m.Remove(cmd.Context(), args[0])
 			if errors.Is(err, port.ErrNoMirror) {
 				return cliutil.Usage(fmt.Errorf("mirror rm: %w", err))
 			}
+
 			if err != nil {
 				return fmt.Errorf("mirror rm: %w", err)
 			}
+
 			cliutil.Notef(cmd.ErrOrStderr(), "nothing was deleted: %s and the cloud folder %s stay as they are", spec.Dir, spec.Folder)
+
 			return env.Emit(cmd, specAnswer(spec))
 		},
 	}

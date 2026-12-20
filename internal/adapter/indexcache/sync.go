@@ -50,9 +50,11 @@ func NewSyncs(store FillStore, log *slog.Logger) *Syncs {
 	if store == nil {
 		panic("indexcache: a store is required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Syncs{store: store, log: log}
 }
 
@@ -110,12 +112,15 @@ func (s *Syncs) LastSync() (port.SyncMark, bool) {
 	if !ok {
 		return port.SyncMark{}, false
 	}
+
 	var m mark
 	if err := json.Unmarshal(data, &m); err != nil || m.Version != entryVersion || m.At.IsZero() {
 		s.log.Debug("sync mark dropped")
 		s.store.Drop(spaceState, syncKey)
+
 		return port.SyncMark{}, false
 	}
+
 	return port.SyncMark{
 		Root: m.Root, Generation: m.Generation, Query: m.Query, Path: m.Path, Scope: domain.ItemID(m.Scope),
 		Files: m.Files, All: m.All, Documents: m.Documents, FileCount: m.FileCount, Needed: m.Needed, At: m.At,
@@ -134,6 +139,7 @@ func (s *Syncs) MarkSync(sm port.SyncMark) {
 		s.log.Debug("sync mark not encoded", "err", err)
 		return
 	}
+
 	s.store.PutEntry(spaceState, syncKey, data)
 }
 

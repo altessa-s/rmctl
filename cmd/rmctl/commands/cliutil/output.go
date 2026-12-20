@@ -52,10 +52,12 @@ func View(tree *domain.Tree, it domain.Item) ItemView {
 	if v.Tags == nil {
 		v.Tags = []string{}
 	}
+
 	if tree != nil {
 		v.Path = tree.Path(it.ID)
 		v.Trashed = tree.IsTrashed(it.ID)
 	}
+
 	return v
 }
 
@@ -65,6 +67,7 @@ func Views(tree *domain.Tree, items []domain.Item) []ItemView {
 	for _, it := range items {
 		out = append(out, View(tree, it))
 	}
+
 	return out
 }
 
@@ -73,6 +76,7 @@ func Stamp(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
+
 	return t.UTC().Format(time.RFC3339)
 }
 
@@ -87,6 +91,7 @@ func BudgetCell(n int64) output.Cell {
 	if n == 0 {
 		return output.Text(unlimited)
 	}
+
 	return output.Size(n)
 }
 
@@ -98,6 +103,7 @@ func ItemColumns(long bool) []output.Column {
 	if long {
 		cols = append(cols, output.Column{Title: "modified", Role: output.RoleTime}, output.Column{Title: "size", Role: output.RoleSize})
 	}
+
 	return append(cols,
 		output.Column{Title: "id", Role: output.RoleID},
 		output.Column{Title: "pinned", Detail: true},
@@ -112,8 +118,10 @@ func ItemRow(it domain.Item, trashed, long bool) []output.Cell {
 		if it.Kind.IsFolder() {
 			size = output.Text("")
 		}
+
 		row = append(row, output.Time(it.Modified), size)
 	}
+
 	return append(row, output.ID(string(it.ID)), output.Bool(it.Pinned), output.Bool(trashed))
 }
 
@@ -122,17 +130,21 @@ func NameCell(it domain.Item, trashed bool) output.Cell {
 	return output.Text(it.Name).With(itemFlags(it, trashed))
 }
 
+// itemFlags returns the flags column of it.
 func itemFlags(it domain.Item, trashed bool) output.Flag {
 	var f output.Flag
 	if it.Kind.IsFolder() {
 		f |= output.Folder
 	}
+
 	if it.Pinned {
 		f |= output.Pinned
 	}
+
 	if trashed {
 		f |= output.Trashed
 	}
+
 	return f
 }
 
@@ -140,13 +152,16 @@ func itemFlags(it domain.Item, trashed bool) output.Flag {
 // views as JSON. tree gives the trash state and may be nil.
 func Items(tree *domain.Tree, items []domain.Item, long bool) output.Result {
 	t := output.Table{Columns: ItemColumns(long)}
+
 	for _, it := range items {
 		trashed := it.TrashedHere()
 		if tree != nil {
 			trashed = tree.IsTrashed(it.ID)
 		}
+
 		t.Rows = append(t.Rows, ItemRow(it, trashed, long))
 	}
+
 	return output.Result{JSON: Views(tree, items), Doc: output.Doc{t}}
 }
 

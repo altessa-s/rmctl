@@ -51,6 +51,7 @@ func TreeOptions(opts port.RenderOptions) (port.RenderOptions, error) {
 	case opts.Document != "":
 		return opts, fmt.Errorf("%w: a document of a local archive is not a folder", ErrBadOptions)
 	}
+
 	return Normalized(opts)
 }
 
@@ -85,32 +86,40 @@ func (s *Service) RenderTree(
 	if err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	if err = s.renderer.Available(); err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	lib, _, err := s.lib.Load(ctx)
 	if err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	top, name, err := outdir.Top(lib, query, ErrNotFolder)
 	if err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	if dir == "" {
 		dir = name
 	}
+
 	if err = s.files.MkdirAll(dir); err != nil {
 		return port.RenderTreeReport{}, err
 	}
+
 	plan := TreePlan(lib, top, dir, tree.All)
 	progress := newTreeProgress(opts, plan)
 	options := fingerprint(opts)
+
 	recorded, dropped := outdir.Pruned(outdir.Read(s.files, dir, ManifestName), dir, plan, options)
 	if dropped {
 		if err = writeManifest(ctx, s.files, dir, recorded); err != nil {
 			return port.RenderTreeReport{}, err
 		}
 	}
+
 	jobs := tree.Jobs
 	if jobs < 1 {
 		jobs = DefaultJobs
@@ -120,25 +129,32 @@ func (s *Service) RenderTree(
 		// What is left recorded of the plan was drawn from the document as it
 		// is now, with these options: only its PDF's time is left to check.
 		_, known := recorded[outdir.Key(dir, plan[i].Path)]
+
 		d := s.renderOne(ctx, plan[i], progress.options(i), tree.Incremental && known)
 		if d.Err == nil {
 			progress.bytes.Finish(i)
 		}
+
 		if d.Err != nil && ctx.Err() != nil {
 			return d, ctx.Err()
 		}
+
 		return d, nil
 	})
+
 	report := port.RenderTreeReport{Dir: dir, Documents: finished}
 	if werr := s.record(ctx, dir, recorded, finished, options); werr != nil {
 		return report, errors.Join(err, werr)
 	}
+
 	if err != nil {
 		return report, err
 	}
+
 	if failed := report.Count(port.RenderFailed); failed > 0 {
 		return report, fmt.Errorf("%d of %d %w", failed, len(report.Documents), ErrDocumentsFailed)
 	}
+
 	return report, nil
 }
 
@@ -150,21 +166,26 @@ func (s *Service) RenderTree(
 // options recorded: it changes no PDF that is recorded.
 func (s *Service) record(ctx context.Context, dir string, recorded map[string]outdir.Entry, docs []port.RenderedDocument, opts string) error {
 	drawn := false
+
 	for _, d := range docs {
 		if d.Status != port.RenderRendered || d.Document.Modified.IsZero() {
 			continue
 		}
+
 		key := outdir.Key(dir, d.Report.Path)
 		if d.Report.UnreadablePages > 0 {
 			delete(recorded, key)
 		} else {
 			recorded[key] = outdir.EntryOf(d.Document, opts)
 		}
+
 		drawn = true
 	}
+
 	if !drawn {
 		return nil
 	}
+
 	return writeManifest(ctx, s.files, dir, recorded)
 }
 
@@ -175,39 +196,49 @@ func (s *Service) renderOne(ctx context.Context, p Planned, opts port.RenderOpti
 		d.Status, d.Err = port.RenderFailed, err
 		return d
 	}
+
 	modified := p.Document.Modified
 	if incremental && !modified.IsZero() {
 		mtime, exists, err := s.files.ModTime(p.Path)
 		if err != nil {
 			return fail(err)
 		}
+
 		if exists && outdir.SameTime(mtime, modified) {
 			d.Status = port.RenderUnchanged
 			return d
 		}
 	}
+
 	for _, f := range p.Document.Files {
 		if err := s.writer.CheckName(f.Name); err != nil {
 			return fail(err)
 		}
 	}
+
 	if err := s.files.MkdirAll(filepath.Dir(p.Path)); err != nil {
 		return fail(err)
 	}
+
 	archive, err := s.download(ctx, p.Document, opts.DownloadProgress)
 	if err != nil {
 		return fail(err)
 	}
+
 	report, err := s.draw(ctx, archive, p.Document, p.Path, opts)
 	if err != nil {
 		return fail(err)
 	}
+
 	d.Report = report
+
 	if !modified.IsZero() {
 		if err = s.files.SetModTime(p.Path, modified); err != nil {
 			return fail(fmt.Errorf("set the modification time of %s: %w", p.Path, err))
 		}
 	}
+
 	d.Status = port.RenderRendered
+
 	return d
 }

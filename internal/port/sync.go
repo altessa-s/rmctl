@@ -34,11 +34,13 @@ type OverBudgetError struct {
 	Evicted bool
 }
 
+// Error returns the message of the error.
 func (e *OverBudgetError) Error() string {
 	if e.Evicted {
 		return fmt.Sprintf("sync needs at least %d bytes in the cache, and not all of it stays within its budget of %d bytes",
 			e.Needed, e.Budget)
 	}
+
 	return fmt.Sprintf("sync needs %d bytes in the cache, and its budget is %d bytes", e.Needed, e.Budget)
 }
 

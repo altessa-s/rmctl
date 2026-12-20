@@ -39,8 +39,10 @@ const mib = 1 << 20
 // fieldDocuments is the field that counts documents.
 const fieldDocuments = "documents"
 
+// newSync builds the sync command, which downloads what changed since the last run.
 func newSync(env *cliutil.Env) *cobra.Command {
 	var opts port.SyncOptions
+
 	cmd := &cobra.Command{
 		Use:     "sync [path]",
 		GroupID: cliutil.GroupRead,
@@ -88,24 +90,31 @@ func newSync(env *cliutil.Env) *cobra.Command {
 			if noCache, _ := cmd.Flags().GetBool(cliutil.FlagNoCache); noCache { //nolint:errcheck // the flag is persistent on the root
 				return cliutil.Usage(port.ErrNoCacheToSync)
 			}
+
 			if opts.Jobs < 0 {
 				return cliutil.Usagef("--jobs is how many files download at once: 1 or more, 0 for the default")
 			}
+
 			s, err := cliutil.Need(cmd, env, func(s cliutil.Services) port.Syncer { return s.Syncer })
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) == 1 {
 				query = args[0]
 			}
+
 			update, done := cliutil.Transfer(env.ProgressStreams(cmd), "syncing")
 			opts.Progress = update
 			r, err := s.Sync(cmd.Context(), query, opts)
+
 			done()
+
 			if err != nil {
 				return syncErr(cmd, query, r, err)
 			}
+
 			return env.Emit(cmd, syncAnswer(r))
 		},
 	}
@@ -113,6 +122,7 @@ func newSync(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().BoolVarP(&opts.All, "all", "a", false, "sync the documents in the trash too")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "walk the library even when the last sync covers this one")
 	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+
 	return cmd
 }
 
@@ -126,13 +136,16 @@ func syncErr(cmd *cobra.Command, query string, r port.SyncReport, err error) err
 				"the sync is not recorded as complete. %s, or sync a smaller path",
 				query, cliutil.Size(over.Needed), profile, cliutil.Size(over.Budget), raiseBudget(over, profile))
 		}
+
 		return fmt.Errorf("sync %s: it needs %s in the cache of profile %s, and the budget is %s; no page or original was downloaded, "+
 			"though the indexes and metadata that measure the library may have been read into the cache. %s, or sync a smaller path",
 			query, cliutil.Size(over.Needed), profile, cliutil.Size(over.Budget), raiseBudget(over, profile))
 	}
+
 	if r.Fetched > 0 {
 		cliutil.Notef(cmd.ErrOrStderr(), "%d files (%s) fetched before the sync stopped stay in the cache", r.Fetched, cliutil.Size(r.Bytes))
 	}
+
 	return fmt.Errorf("sync: %w", err)
 }
 
@@ -146,6 +159,7 @@ func raiseBudget(over *port.OverBudgetError, profile string) string {
 		// What it needs did not stay within the budget: above it, then.
 		raise = max(raise, over.Budget/mib+1)
 	}
+
 	switch over.Source {
 	case port.BudgetFromEnv:
 		return fmt.Sprintf("Raise RMCTL_CACHE_BUDGET, which bounds every profile, to at least %dMiB (0 is no limit)", raise)
@@ -158,6 +172,7 @@ func raiseBudget(over *port.OverBudgetError, profile string) string {
 	}
 }
 
+// syncAnswer converts a sync report into the result to print.
 func syncAnswer(r port.SyncReport) output.Result {
 	return output.Fields(syncView(r),
 		output.Field{Key: "current", Value: output.Bool(r.Current)},

@@ -51,14 +51,17 @@ type PageDiagnostics struct {
 // Diagnostics collects warnings in page order for the selected document.
 func Diagnostics(pages []domain.Page) PageDiagnostics {
 	var d PageDiagnostics
+
 	for _, page := range pages {
 		if page.Missing {
 			d.Missing++
 		}
+
 		if page.Unreadable != nil {
 			d.Unreadable = append(d.Unreadable, page.Unreadable)
 		}
 	}
+
 	return d
 }
 

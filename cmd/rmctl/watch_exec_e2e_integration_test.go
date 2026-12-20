@@ -23,11 +23,13 @@ import (
 // waitFor polls cond until it holds or the test's patience runs out.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
+
 	deadline := time.Now().Add(10 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatalf("gave up waiting for %s", what)
 		}
+
 		time.Sleep(10 * time.Millisecond)
 	}
 }
@@ -44,16 +46,21 @@ func TestE2E_WatchExec(t *testing.T) {
 	)
 	dir := t.TempDir()
 	t.Setenv("WATCH_OUT", dir)
+
 	script := `n=$(ls "$WATCH_OUT" | wc -l | tr -d ' '); cat > "$WATCH_OUT/run-$n.json"; ` +
 		`printf '%s|%s|%s|%s\n' "$RMCTL_EVENT" "$RMCTL_PATH" "$RMCTL_COUNT" "$1" > "$WATCH_OUT/run-$n.env"`
 
-	var out bytes.Buffer
-	var errOut lockedBuffer
+	var (
+		out    bytes.Buffer
+		errOut lockedBuffer
+	)
+
 	code := make(chan int, 1)
 	go func() {
 		code <- run([]string{"watch", "--shell", "--exec", script, "--debounce", "200ms", "--only", "document", "--", "arg one"},
 			nil, &out, &errOut, func(c int) { t.Errorf("exit(%d)", c) }, e.cloud.Options()...)
 	}()
+
 	waitFor(t, "the socket", func() bool { return e.cloud.Broadcast(clouddouble.SyncComplete(editFolderID, "Books")) > 0 })
 	// The folder's events are filtered out and their batch passes; the
 	// document's two events make one run.
@@ -65,9 +72,11 @@ func TestE2E_WatchExec(t *testing.T) {
 		return err == nil
 	})
 	time.Sleep(400 * time.Millisecond)
+
 	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 		t.Fatal(err)
 	}
+
 	select {
 	case c := <-code:
 		if c != 130 {
@@ -76,17 +85,21 @@ func TestE2E_WatchExec(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("watch did not end at Ctrl-C")
 	}
+
 	env, err := os.ReadFile(filepath.Join(dir, "run-0.env"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := strings.TrimSpace(string(env)); got != "SyncComplete|/Books/Paper; rm -rf $HOME|2|arg one" {
 		t.Fatalf("%q", got)
 	}
+
 	data, err := os.ReadFile(filepath.Join(dir, "run-0.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var input struct {
 		Profile string `json:"profile"`
 		Events  []struct {
@@ -97,6 +110,7 @@ func TestE2E_WatchExec(t *testing.T) {
 	if err := json.Unmarshal(data, &input); err != nil || input.Profile != "default" || len(input.Events) != 2 || input.Events[0].ID != editDocID {
 		t.Fatalf("%v %s", err, data)
 	}
+
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 2 {
 		t.Fatalf("%d files: the folder's events ran too", len(entries))
@@ -109,14 +123,18 @@ type lockedBuffer struct {
 	b  bytes.Buffer
 }
 
+// Write appends to the buffer under the lock.
 func (l *lockedBuffer) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	return l.b.Write(p)
 }
 
+// String returns the buffer's contents under the lock.
 func (l *lockedBuffer) String() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	return l.b.String()
 }

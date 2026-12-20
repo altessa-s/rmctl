@@ -34,6 +34,7 @@ type folderUsageView struct {
 	Folders   int    `json:"folders"`
 }
 
+// kindUsageView is the printable disk usage of one kind of item.
 type kindUsageView struct {
 	Kind      string `json:"kind"`
 	Documents int    `json:"documents"`
@@ -47,13 +48,18 @@ type usageView struct {
 	Subfolders []folderUsageView `json:"subfolders"`
 }
 
+// folderView converts the usage of a folder into its printable form.
 func folderView(u domain.FolderUsage) folderUsageView {
 	return folderUsageView{ID: string(u.ID), Path: u.Path, Depth: u.Depth, Bytes: u.Bytes, Documents: u.Documents, Folders: u.Folders}
 }
 
+// newDu builds the du command, which reports the space items use.
 func newDu(env *cliutil.Env) *cobra.Command {
-	var depth int
-	var all bool
+	var (
+		depth int
+		all   bool
+	)
+
 	cmd := &cobra.Command{
 		Use:     "du [path]",
 		GroupID: GroupID,
@@ -78,23 +84,28 @@ func newDu(env *cliutil.Env) *cobra.Command {
 			if depth < 0 {
 				return cliutil.Usagef("%s: --depth is 0 or more", cmd.CommandPath())
 			}
+
 			b, err := browser(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) == 1 {
 				query = args[0]
 			}
+
 			_, u, err := b.Usage(cmd.Context(), query, depth, all)
 			if err != nil {
 				return fmt.Errorf("du: %w", err)
 			}
+
 			return env.Emit(cmd, usageResult(u))
 		},
 	}
 	cmd.Flags().IntVarP(&depth, "depth", "d", 1, "report the folders this many levels down")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "count the trash")
+
 	return cmd
 }
 
@@ -114,21 +125,25 @@ func usageResult(u domain.Usage) output.Result {
 		{Title: "folders", Role: output.RoleCount},
 		{Title: "id", Role: output.RoleID, Detail: true},
 	}}
+
 	for _, f := range u.Folders {
 		v.Subfolders = append(v.Subfolders, folderView(f))
 		folders.Rows = append(folders.Rows, []output.Cell{
 			output.Path(f.Path).With(output.Folder), output.Size(f.Bytes), output.Count(f.Documents), output.Count(f.Folders), output.ID(string(f.ID)),
 		})
 	}
+
 	kinds := output.Table{Columns: []output.Column{
 		{Title: keyKind, Role: output.RoleKind},
 		{Title: keyDocuments, Role: output.RoleCount},
 		{Title: titleSize, Role: output.RoleSize},
 	}}
+
 	for _, k := range u.Kinds {
 		v.ByKind = append(v.ByKind, kindUsageView{Kind: string(k.Kind), Documents: k.Documents, Bytes: k.Bytes})
 		kinds.Rows = append(kinds.Rows, []output.Cell{output.Text(string(k.Kind)), output.Count(k.Documents), output.Size(k.Bytes)})
 	}
+
 	return output.Result{JSON: v, Doc: output.Doc{total, folders, kinds}}
 }
 
@@ -140,6 +155,7 @@ type duplicateView struct {
 	Documents []duplicateEntry `json:"documents"`
 }
 
+// duplicateEntry is one document of a group of duplicates.
 type duplicateEntry struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
@@ -153,8 +169,10 @@ type duplicatesView struct {
 	Wasted int64           `json:"wasted"`
 }
 
+// newDupes builds the dupes command, which finds documents that look the same.
 func newDupes(env *cliutil.Env) *cobra.Command {
 	var all bool
+
 	cmd := &cobra.Command{
 		Use:     "dupes [path]",
 		GroupID: GroupID,
@@ -180,21 +198,26 @@ func newDupes(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) == 1 {
 				query = args[0]
 			}
+
 			tree, groups, err := b.Duplicates(cmd.Context(), query, all)
 			if err != nil {
 				return fmt.Errorf("dupes: %w", err)
 			}
+
 			if len(groups) == 0 && !env.JSON(cmd) {
 				cliutil.Notef(cmd.ErrOrStderr(), "no two documents share an original")
 			}
+
 			return env.Emit(cmd, duplicatesResult(tree, groups))
 		},
 	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "count the trash")
+
 	return cmd
 }
 
@@ -209,8 +232,10 @@ func duplicatesResult(tree *domain.Tree, groups []domain.DuplicateGroup) output.
 		{Title: keyKind, Role: output.RoleKind},
 		{Title: "id", Role: output.RoleID},
 	}}
+
 	for _, g := range groups {
 		gv := duplicateView{Hash: g.Hash, Size: g.Size, Wasted: g.Wasted()}
+
 		v.Wasted += g.Wasted()
 		for _, it := range g.Items {
 			trashed := tree.IsTrashed(it.ID)
@@ -219,11 +244,14 @@ func duplicatesResult(tree *domain.Tree, groups []domain.DuplicateGroup) output.
 			gv.Documents = append(gv.Documents, duplicateEntry{ID: string(it.ID), Name: it.Name, Path: tree.Path(it.ID), Kind: string(it.Kind)})
 			t.Rows = append(t.Rows, []output.Cell{output.ID(g.Hash), output.Size(g.Size), path, output.Text(string(it.Kind)), output.ID(string(it.ID))})
 		}
+
 		v.Groups = append(v.Groups, gv)
 	}
+
 	total := output.Record{Fields: []output.Field{
 		{Key: "groups", Value: output.Count(len(groups))},
 		{Key: "wasted", Value: output.Size(v.Wasted)},
 	}}
+
 	return output.Result{JSON: v, Doc: output.Doc{t, total}}
 }

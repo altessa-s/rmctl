@@ -27,13 +27,17 @@ func (c *Cache) Size(space, key string) (int64, bool) {
 	if !validKey(space, key) {
 		return 0, false
 	}
+
 	path := filepath.Join(c.dir, space, key)
+
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() {
 		return 0, false
 	}
+
 	now := c.clock.Now()
 	_ = os.Chtimes(path, now, now)
+
 	return info.Size(), true
 }
 
@@ -46,39 +50,50 @@ func (c *Cache) Fill(hash string, write func(w io.Writer) error) error {
 	if !validHash(hash) {
 		return fmt.Errorf("blobcache: %q is not a sha256 hash", hash)
 	}
+
 	dir := filepath.Join(c.dir, SpaceBlobs)
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
+
 	tmp, err := os.CreateTemp(dir, "."+hash+".*.part")
 	if err != nil {
 		return err
 	}
+
 	name := tmp.Name()
 	defer func() { _ = os.Remove(name) }()
+
 	sum := sha256.New()
 	counter := &counting{w: io.MultiWriter(tmp, sum)}
+
 	err = writeStaged(tmp, func() error {
 		return errors.Join(write(counter), tmp.Chmod(fileMode))
 	})
 	if err != nil {
 		return err
 	}
+
 	switch {
 	case hex.EncodeToString(sum.Sum(nil)) != hash:
 		return ErrMismatch
 	case !c.fits(counter.n):
 		return ErrTooLarge
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	path := filepath.Join(dir, hash)
 	if err = os.Rename(name, path); err != nil {
 		return err
 	}
+
 	now := c.clock.Now()
 	_ = os.Chtimes(path, now, now)
+
 	c.account(counter.n, "")
+
 	return nil
 }
 
@@ -89,14 +104,17 @@ func writeStaged(f *os.File, produce func() error) (err error) {
 	return produce()
 }
 
+// counting is a writer that counts the bytes written through it.
 type counting struct {
 	w io.Writer
 	n int64
 }
 
+// Write writes p to the underlying writer and counts what was written.
 func (c *counting) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n += int64(n)
+
 	return n, err
 }
 
@@ -108,22 +126,28 @@ func (c *Cache) Open(hash string) (io.ReadCloser, int64, bool) {
 	if !validHash(hash) {
 		return nil, 0, false
 	}
+
 	root, err := os.OpenRoot(filepath.Join(c.dir, SpaceBlobs))
 	if err != nil {
 		return nil, 0, false
 	}
+
 	defer func() { _ = root.Close() }()
+
 	f, err := root.Open(hash)
 	if err != nil {
 		return nil, 0, false
 	}
+
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		_ = f.Close()
 		return nil, 0, false
 	}
+
 	now := c.clock.Now()
 	_ = root.Chtimes(hash, now, now)
+
 	return &checked{f: f, sum: sha256.New(), hash: hash, drop: func() { c.Drop(SpaceBlobs, hash) }}, info.Size(), true
 }
 
@@ -136,14 +160,18 @@ type checked struct {
 	drop func()
 }
 
+// Read reads from the file and feeds what it read to the hash.
 func (r *checked) Read(p []byte) (int, error) {
 	n, err := r.f.Read(p)
 	r.sum.Write(p[:n])
+
 	if errors.Is(err, io.EOF) && hex.EncodeToString(r.sum.Sum(nil)) != r.hash {
 		r.drop()
 		return n, ErrMismatch
 	}
+
 	return n, err
 }
 
+// Close closes the file.
 func (r *checked) Close() error { return r.f.Close() }

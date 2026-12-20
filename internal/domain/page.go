@@ -24,17 +24,20 @@ type PageReadError struct {
 	Cause       error
 }
 
+// Error returns the message of the error.
 func (e *PageReadError) Error() string {
 	reason := "does not parse"
 	if e.Unsupported {
 		reason = "is of a format this rmctl does not read"
 	}
+
 	return fmt.Sprintf("page %d (%s) %s", e.Number, e.ID, reason)
 }
 
 // Is lets callers recognize a page failure independently of the parser.
 func (e *PageReadError) Is(target error) bool { return target == ErrUnreadablePage }
 
+// Unwrap returns the cause.
 func (e *PageReadError) Unwrap() error { return e.Cause }
 
 // ParagraphStyle is the style of a typed paragraph, as the page format
@@ -50,7 +53,7 @@ const (
 	StyleBulletNested ParagraphStyle = 5
 	StyleCheckbox     ParagraphStyle = 6
 	StyleCheckboxDone ParagraphStyle = 7
-	// The nested checkboxes of the Paper Pro Move.
+	// StyleCheckboxNested is the nested checkbox of the Paper Pro Move.
 	StyleCheckboxNested     ParagraphStyle = 8
 	StyleCheckboxDoneNested ParagraphStyle = 9
 	StyleNumbered           ParagraphStyle = 10
@@ -76,6 +79,7 @@ func (p Paragraph) Depth() int {
 	if p.Level > 0 {
 		return p.Level
 	}
+
 	switch p.Style {
 	case StyleBulletNested, StyleCheckboxNested, StyleCheckboxDoneNested, StyleNumberedNested:
 		return nestedDepth

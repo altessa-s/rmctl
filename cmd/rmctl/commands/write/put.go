@@ -70,10 +70,12 @@ func (f *putFlags) split(args []string) (files []string, dest string) {
 	if f.to != "" {
 		return args, f.to
 	}
+
 	last := args[len(args)-1]
 	if len(args) > 1 && !isDocument(last) && !isText(last) && !isArchive(last) {
 		return args[:len(args)-1], last
 	}
+
 	return args, "/"
 }
 
@@ -85,20 +87,25 @@ func (f *putFlags) validate(cmd *cobra.Command, files []string) error {
 	default:
 		return cliutil.Usagef("%s: unknown --cover %q: use first or last", cmd.CommandPath(), f.cover)
 	}
+
 	switch domain.Device(f.device) {
 	case domain.DeviceRM2, domain.DevicePure, domain.DevicePro, domain.DeviceMove:
 	default:
 		return cliutil.Usagef("%s: unknown --device %q: use rm2, pure, pro or move", cmd.CommandPath(), f.device)
 	}
+
 	if f.opts.Name != "" && len(files) > 1 {
 		return cliutil.Usagef("%s: --name names one file; %d were given", cmd.CommandPath(), len(files))
 	}
+
 	if f.notebook && (f.opts.Replace || f.opts.Cover != "") {
 		return cliutil.Usagef("%s: --replace and --cover are for PDF and EPUB, not --notebook", cmd.CommandPath())
 	}
+
 	if err := f.validatePDFOnly(cmd, files); err != nil {
 		return err
 	}
+
 	for _, file := range files {
 		switch {
 		case isArchive(file) && f.notebook:
@@ -114,6 +121,7 @@ func (f *putFlags) validate(cmd *cobra.Command, files []string) error {
 			return cliutil.Usagef("%s: %s: only a PDF, an EPUB or an .rmdoc archive can be uploaded", cmd.CommandPath(), file)
 		}
 	}
+
 	return nil
 }
 
@@ -121,6 +129,7 @@ func (f *putFlags) validate(cmd *cobra.Command, files []string) error {
 // with --drop-annotations, and --current-page.
 func (f *putFlags) validatePDFOnly(cmd *cobra.Command, files []string) error {
 	cmdPath := cmd.CommandPath()
+
 	switch {
 	case f.opts.DropAnnotations && !f.opts.ContentOnly:
 		return cliutil.Usagef("%s: --drop-annotations goes with --content-only", cmdPath)
@@ -136,28 +145,35 @@ func (f *putFlags) validatePDFOnly(cmd *cobra.Command, files []string) error {
 	case len(files) != 1:
 		return cliutil.Usagef("%s: --content-only replaces the content of one document; %d files were given", cmdPath, len(files))
 	}
+
 	for _, file := range files {
 		if (f.opts.ContentOnly || f.opts.CurrentPage > 0) && !strings.EqualFold(filepath.Ext(file), ".pdf") {
 			return cliutil.Usagef("%s: %s: --content-only and --current-page are for a PDF", cmdPath, file)
 		}
 	}
+
 	return nil
 }
 
+// question returns the confirmation question for the upload of files to dest.
 func (f *putFlags) question(files []string, dest string) string {
 	what := filepath.Base(files[0])
 	if len(files) > 1 {
 		what = fmt.Sprintf("%d files", len(files))
 	}
+
 	if f.notebook {
 		return fmt.Sprintf("Make %s into notebooks in %s?", what, dest)
 	}
+
 	if f.opts.Replace {
 		return fmt.Sprintf("Upload %s into %s, replacing documents of the same name?", what, dest)
 	}
+
 	if f.plan != nil {
 		return fmt.Sprintf("Replace the PDF of %s, keeping its annotations on %d pages?", path.Join(dest, f.plan.Document.Name), f.plan.Annotated)
 	}
+
 	return fmt.Sprintf("Upload %s into %s?", what, dest)
 }
 
@@ -183,6 +199,7 @@ type importedView struct {
 	From string `json:"renamed_from,omitempty"`
 }
 
+// newPut builds the put command, which uploads a file.
 func newPut(env *cliutil.Env) *cobra.Command {
 	f := putFlags{device: string(domain.DeviceRM2)}
 	cmd := &cobra.Command{
@@ -236,18 +253,22 @@ func newPut(env *cliutil.Env) *cobra.Command {
 			if err := f.validate(cmd, files); err != nil {
 				return err
 			}
+
 			svc, err := env.Services(cmd)
 			if err != nil {
 				return err
 			}
+
 			if !f.opts.DryRun {
 				if err = f.planContent(cmd, svc, files, dest); err != nil {
 					return cliutil.PagesErr("put", err)
 				}
+
 				if err = cliutil.Confirm(cmd, env, f.question(files, dest)); err != nil {
 					return err
 				}
 			}
+
 			return runPut(cmd, env, svc, &f, files, dest)
 		},
 	}
@@ -271,6 +292,7 @@ func newPut(env *cliutil.Env) *cobra.Command {
 			string(domain.DeviceRM2), string(domain.DevicePure), string(domain.DevicePro), string(domain.DeviceMove),
 		}, cobra.ShellCompDirectiveNoFileComp),
 	})
+
 	return cmd
 }
 
@@ -279,21 +301,27 @@ func runPut(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putFl
 	if (f.notebook && svc.Pages == nil) || (!f.notebook && svc.Writer == nil) {
 		return cliutil.ErrNoService
 	}
+
 	stream := env.Stream(cmd, putColumns())
 	errOut := cmd.ErrOrStderr()
 	results := make([]putResult, 0, len(files))
 	failed := 0
+
 	next, complete, finish := putProgress(env.ProgressStreams(cmd), files, f.opts.DryRun)
 	defer finish()
+
 	for i, file := range files {
 		if err := cmd.Context().Err(); err != nil {
 			return cliutil.Interrupted(cmd.Context(), err)
 		}
+
 		finish()
 		f.warnOnReplace(errOut, file)
 		f.progress = next(i)
 		r, err := putFile(cmd, env, svc, f, file, dest)
+
 		finish()
+
 		if err != nil {
 			switch {
 			case cmd.Context().Err() != nil:
@@ -303,13 +331,18 @@ func runPut(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putFl
 				// status; an account that is not registered fails every file.
 				return cliutil.PagesErr("put", err)
 			}
+
 			failed++
+
 			cliutil.Notef(errOut, "%s", cliutil.PagesErr("put "+file, err))
 			results = append(results, putResult{File: file, Error: err.Error()})
+
 			continue
 		}
+
 		complete(i)
 		finish()
+
 		results = append(results, r)
 		for _, row := range putRows(f, r, dest) {
 			if err := stream.Row(output.Row{Cells: row}); err != nil {
@@ -317,12 +350,15 @@ func runPut(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putFl
 			}
 		}
 	}
+
 	if err := stream.End(results); err != nil {
 		return err
 	}
+
 	if failed > 0 {
 		return fmt.Errorf("put: %d of %d files: %w", failed, len(files), ErrSomeFailed)
 	}
+
 	return nil
 }
 
@@ -332,12 +368,14 @@ func (f *putFlags) warnOnReplace(errOut io.Writer, file string) {
 	if !f.opts.Replace {
 		return
 	}
+
 	base := filepath.Base(file)
 	f.opts.OnReplace = func(old domain.Item) {
 		verb := "replaces"
 		if f.opts.DryRun {
 			verb = "would replace"
 		}
+
 		cliutil.Notef(errOut, "%s %s %s (%s); its annotations are dropped", base, verb, old.Name, old.ID)
 	}
 }
@@ -348,23 +386,29 @@ func putFile(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putF
 	if isArchive(file) {
 		return importOne(cmd, svc, f, file, dest)
 	}
+
 	var plan *contentPlanView
+
 	if f.opts.ContentOnly {
 		f.opts.OnContentPlan = func(p port.ContentPlan) {
 			v := planView(p)
 			plan = &v
+
 			notePlan(cmd.ErrOrStderr(), p, f.opts.DryRun)
 		}
 	}
+
 	it, err := putOne(cmd, env, svc, f, file, dest)
 	if err != nil {
 		return putResult{}, err
 	}
+
 	r := putResult{File: file, DryRun: f.opts.DryRun, uploaded: it, ContentPlan: plan}
 	if it.ID != "" {
 		v := cliutil.View(nil, it)
 		r.Item = &v
 	}
+
 	return r, nil
 }
 
@@ -390,30 +434,37 @@ func putRows(f *putFlags, r putResult, dest string) [][]output.Cell {
 		if r.DryRun {
 			action = "would " + verb
 		}
+
 		return []output.Cell{
 			output.Text(action), output.Text(it.Name).With(cliutil.NameCell(it, false).Flags), output.Text(string(it.Kind)),
 			output.ID(string(it.ID)), output.ID(from), output.Path(r.File), output.Path(dest),
 		}
 	}
+
 	if isArchive(r.File) {
 		rows := make([][]output.Cell, 0, len(r.Imported))
 		for _, d := range r.Imported {
 			it := domain.Item{ID: domain.ItemID(d.Item.ID), Name: d.Item.Name, Kind: domain.Kind(d.Item.Kind)}
 			rows = append(rows, row("import", it, d.From))
 		}
+
 		return rows
 	}
+
 	it := r.uploaded
 	if it.Name == "" {
 		it.Name = strings.TrimSuffix(filepath.Base(r.File), filepath.Ext(r.File))
 	}
+
 	verb := "upload"
+
 	switch {
 	case f.notebook:
 		verb = "make"
 	case f.opts.ContentOnly:
 		verb = "replace content"
 	}
+
 	return [][]output.Cell{row(verb, it, "")}
 }
 
@@ -425,9 +476,11 @@ func past(verb string) string {
 	case "replace content":
 		return "replaced content"
 	}
+
 	return verb + "ed"
 }
 
+// putOne uploads one file to dest with the options f.
 func putOne(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putFlags, file, dest string) (domain.Item, error) {
 	if f.notebook {
 		opts := port.NotebookOptions{Name: f.opts.Name, Device: domain.Device(f.device), Tags: f.opts.Tags}
@@ -435,18 +488,24 @@ func putOne(cmd *cobra.Command, env *cliutil.Env, svc cliutil.Services, f *putFl
 		if f.opts.DryRun {
 			return svc.Pages.PlanNotebook(cmd.Context(), file, dest, opts)
 		}
+
 		return svc.Pages.Notebook(cmd.Context(), file, dest, opts)
 	}
+
 	if f.progress != nil {
 		return svc.Writer.Put(cmd.Context(), file, dest, f.opts, f.progress)
 	}
+
 	progress, done := cliutil.Progress(env.ProgressStreams(cmd), "uploading "+filepath.Base(file))
 	defer done()
+
 	return svc.Writer.Put(cmd.Context(), file, dest, f.opts, progress)
 }
 
+// newUnmark builds the unmark command, which removes the annotations of pages.
 func newUnmark(env *cliutil.Env) *cobra.Command {
 	var pages []string
+
 	cmd := &cobra.Command{
 		Use:     "unmark <path|id>",
 		GroupID: GroupID,
@@ -470,7 +529,9 @@ func newUnmark(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			selected := cliutil.SplitPages(pages)
+
 			doc, err := p.Pages(cmd.Context(), args[0], selected, port.UnreadableStrict)
 			if err != nil {
 				return cliutil.PagesErr("unmark", err)
@@ -478,6 +539,7 @@ func newUnmark(env *cliutil.Env) *cobra.Command {
 			// The highlighter leaves highlights over a text layer and
 			// strokes of its own; unmark erases both, and says which.
 			marks, highlights, on := 0, 0, 0
+
 			for _, pg := range doc.Pages {
 				if pg.Stats.Marks > 0 {
 					marks += pg.Stats.Marks
@@ -485,25 +547,31 @@ func newUnmark(env *cliutil.Env) *cobra.Command {
 					on++
 				}
 			}
+
 			if marks == 0 {
 				cliutil.Notef(cmd.ErrOrStderr(), "%s has no highlighter marks; nothing to erase", doc.Item.Name)
 				return printUnmark(cmd, env, port.UnmarkReport{Item: doc.Item})
 			}
+
 			question := fmt.Sprintf("Erase %s on %d pages of %s?", markCount(marks, highlights), on, doc.Item.Name)
 			if err = cliutil.Confirm(cmd, env, question); err != nil {
 				return err
 			}
+
 			report, err := p.Unmark(cmd.Context(), args[0], selected)
 			if err != nil {
 				return cliutil.PagesErr("unmark", err)
 			}
+
 			return printUnmark(cmd, env, report)
 		},
 	}
 	cmd.Flags().StringArrayVar(&pages, "page", nil, "only this page: a number from 1 or a page id (repeat or comma-separate)")
+
 	return cmd
 }
 
+// unmarkView is the printable result of removing annotations.
 type unmarkView struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -513,8 +581,10 @@ type unmarkView struct {
 	Pages      int    `json:"pages"`
 }
 
+// printUnmark prints the result of removing annotations.
 func printUnmark(cmd *cobra.Command, env *cliutil.Env, r port.UnmarkReport) error {
 	v := unmarkView{ID: string(r.Item.ID), Name: r.Item.Name, Erased: r.Erased, Highlights: r.Highlights, Strokes: r.Strokes, Pages: r.Pages}
+
 	return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 		{Key: "id", Value: output.ID(v.ID)},
 		{Key: "name", Value: output.Text(v.Name)},
@@ -540,17 +610,21 @@ func importOne(cmd *cobra.Command, svc cliutil.Services, f *putFlags, file, dest
 	if f.opts.DryRun {
 		importer = svc.Writer.PlanImport
 	}
+
 	docs, err := importer(cmd.Context(), file, dest)
 	if err != nil {
 		return r, err
 	}
+
 	for _, d := range docs {
 		v := importedView{Item: cliutil.View(nil, d.Item)}
 		if d.From != d.Item.ID {
 			v.From = string(d.From)
 		}
+
 		r.Imported = append(r.Imported, v)
 	}
+
 	return r, nil
 }
 
@@ -560,13 +634,16 @@ func (f *putFlags) planContent(cmd *cobra.Command, svc cliutil.Services, files [
 	if !f.opts.ContentOnly || svc.Writer == nil {
 		return nil
 	}
+
 	opts := f.opts
 	opts.DryRun = true
 	opts.OnContentPlan = func(p port.ContentPlan) { f.plan = &p }
+
 	_, err := svc.Writer.Put(cmd.Context(), files[0], dest, opts, nil)
 	if err != nil && f.plan != nil {
 		notePlan(cmd.ErrOrStderr(), *f.plan, true)
 	}
+
 	return err
 }
 
@@ -585,12 +662,14 @@ type contentPlanView struct {
 	IDMap map[string]string `json:"id_map"`
 }
 
+// annotatedPageView is the printable form of a page that carries annotations.
 type annotatedPageView struct {
 	Page  int    `json:"page"`
 	ID    string `json:"id"`
 	Files int    `json:"annotation_files"`
 }
 
+// planView converts a content plan into its printable form.
 func planView(p port.ContentPlan) contentPlanView {
 	v := contentPlanView{
 		OldPages: p.OldPages, NewPages: p.NewPages, OldOriginal: p.OldOriginal, NewOriginal: p.NewOriginal,
@@ -600,9 +679,11 @@ func planView(p port.ContentPlan) contentPlanView {
 	if v.IDMap == nil {
 		v.IDMap = map[string]string{}
 	}
+
 	for _, l := range p.Lost {
 		v.Lost = append(v.Lost, annotatedPageView{Page: l.Number, ID: l.ID, Files: l.Files})
 	}
+
 	return v
 }
 
@@ -612,11 +693,14 @@ func notePlan(w io.Writer, p port.ContentPlan, dry bool) {
 	if dry {
 		verb = "would keep"
 	}
+
 	cliutil.Notef(w, "%s: %d pages (a PDF of %d) become %d (a PDF of %d): %s %d, append %d, drop %d; annotations stay on %d pages",
 		p.Document.Name, p.OldPages, p.OldOriginal, p.NewPages, p.NewOriginal, verb, p.Kept, p.Appended, p.Dropped, p.Annotated)
+
 	if p.Kept > 0 {
 		cliutil.Notef(w, "  the %d kept pages take new identifiers, so the tablet draws their previews from the new PDF; their annotations go with them", p.Kept)
 	}
+
 	for _, l := range p.Lost {
 		cliutil.Notef(w, "  page %d (%s) is dropped with %d annotation files", l.Number, l.ID, l.Files)
 	}
@@ -630,10 +714,12 @@ var uploadable = []string{"pdf", "epub", "rmdoc", "md", "markdown", "txt"} //nol
 // is not one is another file.
 func completePut(env *cliutil.Env) cobra.CompletionFunc {
 	folder := cliutil.OrFiles(cliutil.CompleteRemote(env, true), uploadable...)
+
 	return func(cmd *cobra.Command, args []string, word string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if len(args) == 0 || !strings.HasPrefix(word, "/") || cmd.Flags().Changed("to") {
 			return uploadable, cobra.ShellCompDirectiveFilterFileExt
 		}
+
 		return folder(cmd, args, word)
 	}
 }

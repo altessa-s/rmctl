@@ -20,5 +20,6 @@ func renameChecked(from, to string) error {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
+
 	return os.Rename(from, to)
 }

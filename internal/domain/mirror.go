@@ -59,25 +59,30 @@ func MirrorIgnored(rel string) bool {
 	if len(parts) == 0 || parts[0] == MirrorAnnotatedDir || parts[0] == ".." {
 		return true
 	}
+
 	for _, p := range parts {
 		if strings.HasPrefix(p, ".") {
 			return true
 		}
 	}
+
 	base := strings.ToLower(parts[len(parts)-1])
 	if slices.Contains(systemFiles, base) {
 		return true
 	}
+
 	for _, p := range temporaryPrefixes {
 		if strings.HasPrefix(base, p) {
 			return true
 		}
 	}
+
 	for _, s := range temporarySuffixes {
 		if strings.HasSuffix(base, s) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -114,6 +119,7 @@ func Annotated(it Item) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -123,13 +129,17 @@ func Annotated(it Item) bool {
 // equal fingerprints draw the same pages.
 func DrawnFingerprint(it Item) string {
 	var lines []string
+
 	for _, f := range it.Files {
 		if f.Extension() == "metadata" || IsThumbnail(it.ID, f) {
 			continue
 		}
+
 		lines = append(lines, f.Name+":"+f.Hash)
 	}
+
 	slices.Sort(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+
 	return hex.EncodeToString(sum[:])
 }

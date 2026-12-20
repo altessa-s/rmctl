@@ -46,6 +46,7 @@ func NewViewer(svc *Service, previews port.Previews, opener port.Opener, version
 	case opener == nil:
 		panic("render: Opener is required")
 	}
+
 	return &Viewer{svc: svc, previews: previews, opener: opener, version: version}
 }
 
@@ -56,16 +57,20 @@ func (v *Viewer) Open(ctx context.Context, query string, opts port.RenderOptions
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	it, err := v.svc.document(ctx, query)
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	for _, f := range it.Files {
 		if cerr := v.svc.writer.CheckName(f.Name); cerr != nil {
 			return port.OpenReport{}, fmt.Errorf("%s: %w", it.Name, cerr)
 		}
 	}
+
 	key := previewKey(opts, v.version, "library", string(it.ID), it.Hash)
+
 	return v.show(ctx, key, it, opts, func() ([]byte, error) { return v.svc.download(ctx, it, opts.DownloadProgress) })
 }
 
@@ -75,23 +80,29 @@ func (v *Viewer) OpenFile(ctx context.Context, local string, opts port.RenderOpt
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	it, err := v.svc.archived(local, opts.Document)
 	if err != nil {
 		return port.OpenReport{}, fmt.Errorf("%s: %w", local, err)
 	}
+
 	size, _, _, err := v.svc.files.Stat(local)
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	mtime, _, err := v.svc.files.ModTime(local)
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	abs, err := filepath.Abs(local)
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	key := previewKey(opts, v.version, "archive", abs, strconv.FormatInt(size, 10), mtime.UTC().Format(time.RFC3339Nano), string(it.ID))
+
 	return v.show(ctx, key, it, opts, func() ([]byte, error) { return v.svc.readAll(local) })
 }
 
@@ -99,28 +110,35 @@ func (v *Viewer) OpenFile(ctx context.Context, local string, opts port.RenderOpt
 // keep its drawing under key, and opens the file.
 func (v *Viewer) show(ctx context.Context, key string, it domain.Item, opts port.RenderOptions, load func() ([]byte, error)) (port.OpenReport, error) {
 	var report port.RenderReport
+
 	path, drawn, err := v.previews.Preview(ctx, key, FileName(it.Name, opts), func(w io.Writer) error {
 		archive, lerr := load()
 		if lerr != nil {
 			return lerr
 		}
+
 		var rerr error
 		if report, rerr = v.svc.renderer.Render(ctx, archive, it.ID, opts, w); rerr != nil {
 			return fmt.Errorf("%s: %w", it.Name, rerr)
 		}
+
 		return nil
 	})
 	if err != nil {
 		return port.OpenReport{}, err
 	}
+
 	if !drawn {
 		report = port.RenderReport{}
 	}
+
 	report.Path = path
+
 	out := port.OpenReport{RenderReport: report, Drawn: drawn}
 	if err = v.opener.Open(ctx, path); err != nil {
 		return out, err
 	}
+
 	return out, nil
 }
 
@@ -132,5 +150,6 @@ func previewKey(opts port.RenderOptions, parts ...string) string {
 		strconv.Itoa(opts.Page), strconv.FormatFloat(opts.Scale, 'g', -1, 64), strconv.Itoa(opts.Quality),
 		strconv.FormatBool(opts.NoTemplates), opts.Document)
 	sum := sha256.Sum256([]byte(strings.Join(all, "\x00")))
+
 	return hex.EncodeToString(sum[:])
 }

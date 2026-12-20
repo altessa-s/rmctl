@@ -13,6 +13,7 @@ import (
 // commands of several packages belong to it.
 const GroupRead = "read"
 
+// reportView is the printable form of a report of changes.
 type reportView struct {
 	Written int `json:"written"`
 	Skipped int `json:"skipped"`

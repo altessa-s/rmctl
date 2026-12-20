@@ -48,9 +48,11 @@ func New(env *cliutil.Env) *cobra.Command {
 	offline := func(c *cobra.Command) *cobra.Command { return cliutil.WithAccess(c, cliutil.AccessOffline) }
 	cmd.AddCommand(newRoot(env), newBlob(env), read(newFiles(env)), read(newHashes(env)), read(newCheckFiles(env)),
 		offline(newSweep(env)), offline(newPage(env)), newCache(env))
+
 	return cmd
 }
 
+// inspector returns the inspection service of the command.
 func inspector(cmd *cobra.Command, env *cliutil.Env) (port.Inspector, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Inspector { return s.Inspector })
 }
@@ -62,6 +64,7 @@ type rootView struct {
 	Records    int    `json:"records"`
 }
 
+// newRoot builds the root command, which shows the state of the cloud root.
 func newRoot(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:          "root",
@@ -74,11 +77,14 @@ func newRoot(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			root, err := in.Root(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("debug root: %w", err)
 			}
+
 			v := rootView{Hash: root.Hash, Generation: root.Generation, Records: len(root.Records)}
+
 			return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: []output.Field{
 				{Key: keyHash, Value: output.ID(v.Hash)},
 				{Key: "generation", Value: output.Count(int(v.Generation))},
@@ -88,8 +94,10 @@ func newRoot(env *cliutil.Env) *cobra.Command {
 	}
 }
 
+// newBlob builds the blob command, which prints or saves one blob.
 func newBlob(env *cliutil.Env) *cobra.Command {
 	var name, dest string
+
 	cmd := &cobra.Command{
 		Use:   "blob <hash>",
 		Short: "A blob by hash, as stored",
@@ -110,22 +118,28 @@ func newBlob(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if dest != "" {
 				if _, err = in.SaveBlob(cmd.Context(), args[0], name, dest); err != nil {
 					return fmt.Errorf("debug blob: %w", err)
 				}
+
 				return nil
 			}
+
 			data, err := in.Blob(cmd.Context(), args[0], name)
 			if err != nil {
 				return fmt.Errorf("debug blob: %w", err)
 			}
+
 			_, err = cmd.OutOrStdout().Write(data)
+
 			return err
 		},
 	}
 	cmd.Flags().StringVar(&name, "name", "", "the record name the storage asks for")
 	cmd.Flags().StringVarP(&dest, "output", "o", "", "file to write instead of printing")
+
 	return cmd
 }
 
@@ -137,8 +151,10 @@ type fileReportView struct {
 	Text string `json:"text,omitempty"`
 }
 
+// newFiles builds the files command, which lists the files of an item.
 func newFiles(env *cliutil.Env) *cobra.Command {
 	var raw bool
+
 	cmd := &cobra.Command{
 		Use:   "files <path|id>",
 		Short: "What a document is made of, and what its text files say",
@@ -156,18 +172,22 @@ func newFiles(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			it, reports, err := in.Files(cmd.Context(), args[0])
 			if err != nil {
 				return fmt.Errorf("debug files: %w", err)
 			}
+
 			views := make([]fileReportView, 0, len(reports))
 			for _, r := range reports {
 				text := r.Text
 				if text != nil && !raw {
 					text = cliutil.MaskJSON(text)
 				}
+
 				views = append(views, fileReportView{Name: r.File.Name, Hash: r.File.Hash, Size: r.File.Size, Text: string(text)})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: struct {
 				ID    string           `json:"id"`
 				Files []fileReportView `json:"files"`
@@ -175,6 +195,7 @@ func newFiles(env *cliutil.Env) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&raw, "raw", false, "print the files unmasked")
+
 	return cmd
 }
 
@@ -192,6 +213,7 @@ func filesDoc(views []fileReportView) output.Doc {
 			doc = append(doc, output.Body{Text: v.Text})
 		}
 	}
+
 	return doc
 }
 
@@ -202,6 +224,7 @@ type hashView struct {
 	By   string `json:"by"`
 }
 
+// newHashes builds the hashes command, which lists the hashes of the index.
 func newHashes(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:          "hashes",
@@ -214,29 +237,35 @@ func newHashes(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			reports, err := in.Hashes(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("debug hashes: %w", err)
 			}
+
 			views := make([]hashView, 0, len(reports))
 			for _, r := range reports {
 				by := "node"
 				if r.ByIndexFile {
 					by = "file"
 				}
+
 				views = append(views, hashView{ID: string(r.Record.ID), Hash: r.Record.Hash, By: by})
 			}
+
 			t := output.Table{Columns: []output.Column{
 				{Title: "id", Role: output.RoleID}, {Title: "by", Role: output.RoleKind}, {Title: keyHash, Role: output.RoleHash},
 			}}
 			for _, v := range views {
 				t.Rows = append(t.Rows, []output.Cell{output.ID(v.ID), output.Text(v.By), output.ID(v.Hash)})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: views, Doc: output.Doc{t}})
 		},
 	}
 }
 
+// newCheckFiles builds the check-files command, which verifies the files of the cache.
 func newCheckFiles(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:          "checkfiles",
@@ -249,26 +278,32 @@ func newCheckFiles(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			missing, err := in.CheckFiles(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("debug checkfiles: %w", err)
 			}
+
 			if missing == nil {
 				missing = []string{}
 			}
+
 			if len(missing) == 0 && !env.JSON(cmd) {
 				cliutil.Notef(cmd.ErrOrStderr(), "the cloud holds every blob")
 				return nil
 			}
+
 			t := output.Table{Columns: []output.Column{{Title: keyHash, Role: output.RoleHash}}}
 			for _, h := range missing {
 				t.Rows = append(t.Rows, []output.Cell{output.ID(h)})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: missing, Doc: output.Doc{t}})
 		},
 	}
 }
 
+// newSweep builds the sweep command, which removes what the cache no longer needs.
 func newSweep(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:   "sweep",
@@ -286,14 +321,17 @@ func newSweep(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			counts, err := in.Sweep(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("debug sweep: %w", err)
 			}
+
 			t := output.Table{Columns: []output.Column{{Title: "field"}, {Title: "documents", Role: output.RoleCount}}}
 			for _, k := range slices.Sorted(maps.Keys(counts)) {
 				t.Rows = append(t.Rows, []output.Cell{output.Text(k), output.Count(counts[k])})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: counts, Doc: output.Doc{t}})
 		},
 	}

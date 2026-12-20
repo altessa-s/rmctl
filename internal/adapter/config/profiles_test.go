@@ -15,16 +15,23 @@ import (
 	"github.com/altessa-s/rmctl/internal/adapter/config"
 )
 
+// write creates path with its parent directories and the given contents, failing the test on an
+// error.
 func write(t *testing.T, path, data string) {
 	t.Helper()
+
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
+// TestProfileDirs pins that ProfileDirs lists directories holding a token file or a staged token,
+// plus empty ones, and skips a person's directory, an invalid name and plain files; a missing root
+// yields nil and a file as root is an error.
 func TestProfileDirs(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -32,98 +39,128 @@ func TestProfileDirs(t *testing.T) {
 	// The token file next to a person's file is still a profile's.
 	write(t, filepath.Join(root, "mixed", "token.json"), "{}")
 	write(t, filepath.Join(root, "mixed", "notes.txt"), "x")
+
 	if err := os.Mkdir(filepath.Join(root, "empty"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	write(t, filepath.Join(root, "staged", ".token.json.123.part"), "{}")
 	// Not profiles: a person's directory, a name no profile has, a file.
 	write(t, filepath.Join(root, "docs", "notes.txt"), "x")
 	write(t, filepath.Join(root, "Bad Name", "token.json"), "{}")
 	write(t, filepath.Join(root, "config.toml"), "")
+
 	got, err := config.ProfileDirs(root)
 	if err != nil || !slices.Equal(got, []string{"empty", "mixed", "staged", "work"}) {
 		t.Fatalf("%v %v", got, err)
 	}
+
 	if got, err = config.ProfileDirs(filepath.Join(root, "missing")); err != nil || got != nil {
 		t.Fatalf("%v %v", got, err)
 	}
+
 	if _, err = config.ProfileDirs(filepath.Join(root, "config.toml")); err == nil {
 		t.Fatal("a file read as a directory")
 	}
 }
 
+// TestProfileDirsUnreadable pins that ProfileDirs returns an error for a profile root with an
+// unreadable subdirectory; it is skipped when permissions do not stop the user.
 func TestProfileDirsUnreadable(t *testing.T) {
 	t.Parallel()
+
 	if runtime.GOOS == "windows" || os.Getuid() == 0 {
 		t.Skip("permissions do not stop this user")
 	}
+
 	root := t.TempDir()
+
 	locked := filepath.Join(root, "locked")
 	if err := os.Mkdir(locked, 0o000); err != nil {
 		t.Fatal(err)
 	}
+
 	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+
 	if _, err := config.ProfileDirs(root); err == nil {
 		t.Fatal("an unreadable directory went unnoticed")
 	}
 }
 
+// TestDirExists pins that DirExists is true for a directory, false for a file or a missing path,
+// and errors for a path below a file.
 func TestDirExists(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "f")
 	write(t, file, "")
+
 	for path, want := range map[string]bool{dir: true, file: false, filepath.Join(dir, "missing"): false} {
 		if got, err := config.DirExists(path); err != nil || got != want {
 			t.Errorf("%s: %v %v", path, got, err)
 		}
 	}
+
 	if _, err := config.DirExists(filepath.Join(file, "below")); err == nil && runtime.GOOS != "windows" {
 		t.Fatal("a path below a file")
 	}
 }
 
+// TestRemoveProfileDir pins that RemoveProfileDir deletes the token files and the directory,
+// reports a repeat call as not existing, keeps the directory when a person's file is in it, and
+// fails on a path that is a file.
 func TestRemoveProfileDir(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	cfg := config.Config{ConfigDir: filepath.Join(root, "work")}
 	write(t, filepath.Join(cfg.ConfigDir, "token.json"), "{}")
 	write(t, filepath.Join(cfg.ConfigDir, ".token.json.9.part"), "{}")
+
 	existed, kept, err := config.RemoveProfileDir(cfg)
 	if err != nil || !existed || kept {
 		t.Fatalf("%v %v %v", existed, kept, err)
 	}
+
 	if _, err := os.Stat(cfg.ConfigDir); !os.IsNotExist(err) {
 		t.Fatalf("the directory is still there: %v", err)
 	}
+
 	if existed, kept, err = config.RemoveProfileDir(cfg); err != nil || existed || kept {
 		t.Fatalf("again: %v %v %v", existed, kept, err)
 	}
 	// A person's file stays, and the directory with it.
 	write(t, filepath.Join(cfg.ConfigDir, "token.json"), "{}")
 	write(t, filepath.Join(cfg.ConfigDir, "notes.txt"), "mine")
+
 	if err := os.Mkdir(filepath.Join(cfg.ConfigDir, "sub"), 0o700); err != nil {
 		t.Fatal(err)
 	}
+
 	if existed, kept, err = config.RemoveProfileDir(cfg); err != nil || !existed || !kept {
 		t.Fatalf("%v %v %v", existed, kept, err)
 	}
+
 	if data, err := os.ReadFile(filepath.Join(cfg.ConfigDir, "notes.txt")); err != nil || string(data) != "mine" {
 		t.Fatalf("%q %v", data, err)
 	}
+
 	if _, err := os.Stat(filepath.Join(cfg.ConfigDir, "token.json")); !os.IsNotExist(err) {
 		t.Fatal("the token file stayed")
 	}
 	// A path that is not a directory.
 	file := filepath.Join(root, "file")
 	write(t, file, "")
+
 	if _, _, err := config.RemoveProfileDir(config.Config{ConfigDir: file}); err == nil {
 		t.Fatal("a file removed as a directory")
 	}
 }
 
+// TestTableProfiles pins that TableProfiles lists the profiles named in a config file in sorted
+// order, returns nil for a missing file, and wraps ErrConfig for an unreadable one.
 func TestTableProfiles(t *testing.T) {
 	t.Parallel()
+
 	m := files(map[string]string{
 		"/c.toml":   "[profiles.work.secrets]\nbackend = \"file\"\n[profiles.home.cache]\noffline = true\n",
 		"/bad.toml": "[nope]\n",
@@ -131,20 +168,27 @@ func TestTableProfiles(t *testing.T) {
 	if got, err := config.TableProfiles("/c.toml", m); err != nil || !slices.Equal(got, []string{"home", "work"}) {
 		t.Fatalf("%v %v", got, err)
 	}
+
 	if got, err := config.TableProfiles("/missing.toml", m); err != nil || got != nil {
 		t.Fatalf("%v %v", got, err)
 	}
+
 	if _, err := config.TableProfiles("/bad.toml", m); !errors.Is(err, config.ErrConfig) {
 		t.Fatal(err)
 	}
+
 	if got, err := config.TableProfiles(filepath.Join(t.TempDir(), "none.toml"), nil); err != nil || got != nil {
 		t.Fatalf("%v %v", got, err)
 	}
 }
 
+// TestLoadNamesTheProfileTableAndRoot pins that Load reports whether the profile has a table in the
+// file and the config root the file lives in.
 func TestLoadNamesTheProfileTableAndRoot(t *testing.T) {
 	t.Parallel()
+
 	env := map[string]string{config.EnvConfigDir: "/cfg", config.EnvCacheDir: "/cache"}
+
 	read := files(map[string]string{filepath.Join("/cfg", "config.toml"): "[profiles.work.cache]\nttl = \"1m\"\n"})
 	for profile, want := range map[string]bool{"work": true, "home": false} {
 		cfg, err := config.LoadFrom(env, profile, config.BaseDirs{}, read)
@@ -154,8 +198,12 @@ func TestLoadNamesTheProfileTableAndRoot(t *testing.T) {
 	}
 }
 
+// TestRemoveProfile pins that RemoveProfile deletes only the named profile's tables, comments and
+// separating blank lines, keeps similarly named profiles and other settings, and preserves CRLF
+// line endings.
 func TestRemoveProfile(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name, in, want string
 	}{
@@ -197,10 +245,12 @@ func TestRemoveProfile(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "config.toml")
 			write(t, path, tt.in)
+
 			removed, err := config.Writer{Path: path}.RemoveProfile("work")
 			if err != nil || !removed {
 				t.Fatalf("%v %v", removed, err)
 			}
+
 			got, err := os.ReadFile(path)
 			if err != nil || string(got) != tt.want {
 				t.Fatalf("got\n%q\nwant\n%q (%v)", got, tt.want, err)
@@ -209,19 +259,25 @@ func TestRemoveProfile(t *testing.T) {
 	}
 }
 
+// TestRemoveProfileLeavesAFileWithoutIt pins that removing a profile that has no table reports
+// false, leaves the file byte for byte, and leaves no lock file behind.
 func TestRemoveProfileLeavesAFileWithoutIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.toml")
+
 	const in = "[profiles.home.cache]\noffline = true\n"
 	write(t, path, in)
+
 	removed, err := config.Writer{Path: path}.RemoveProfile("work")
 	if err != nil || removed {
 		t.Fatalf("%v %v", removed, err)
 	}
+
 	if got, _ := os.ReadFile(path); string(got) != in {
 		t.Fatalf("%q", got)
 	}
+
 	if _, err := os.Stat(path + ".lock"); !os.IsNotExist(err) {
 		t.Fatal("a lock was taken for nothing")
 	}
@@ -231,8 +287,12 @@ func TestRemoveProfileLeavesAFileWithoutIt(t *testing.T) {
 	}
 }
 
+// TestRemoveProfileRefuses pins that RemoveProfile refuses dotted keys, an inline table of every
+// profile and a file rmctl does not read, leaving the file unchanged, and rejects an invalid
+// profile name.
 func TestRemoveProfileRefuses(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name, in string
 		want     error
@@ -246,14 +306,17 @@ func TestRemoveProfileRefuses(t *testing.T) {
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "config.toml")
 			write(t, path, tt.in)
+
 			if _, err := (config.Writer{Path: path}).RemoveProfile("work"); !errors.Is(err, tt.want) {
 				t.Fatal(err)
 			}
+
 			if got, _ := os.ReadFile(path); string(got) != tt.in {
 				t.Fatalf("changed: %q", got)
 			}
 		})
 	}
+
 	if _, err := (config.Writer{Path: filepath.Join(t.TempDir(), "c.toml")}).RemoveProfile("Bad Name"); !errors.Is(err, config.ErrProfile) {
 		t.Fatal(err)
 	}
@@ -265,8 +328,10 @@ func TestRemoveProfileRereadsUnderTheLock(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	write(t, path, "")
+
 	reads := 0
 	answers := []string{"[profiles.work.cache]\noffline = true\n", "[profiles.home.cache]\noffline = true\n"}
+
 	read := func(string) ([]byte, bool, error) {
 		reads++
 		return []byte(answers[min(reads, len(answers))-1]), true, nil
@@ -274,24 +339,30 @@ func TestRemoveProfileRereadsUnderTheLock(t *testing.T) {
 	if removed, err := (config.Writer{Path: path, Read: read}).RemoveProfile("work"); err != nil || removed {
 		t.Fatalf("%v %v", removed, err)
 	}
+
 	boom := errors.New("boom")
 	reads = 0
+
 	failing := func(string) ([]byte, bool, error) {
 		reads++
 		if reads > 1 {
 			return nil, false, boom
 		}
+
 		return []byte(answers[0]), true, nil
 	}
 	if _, err := (config.Writer{Path: path, Read: failing}).RemoveProfile("work"); !errors.Is(err, boom) {
 		t.Fatal(err)
 	}
+
 	reads = 0
+
 	broken := func(string) ([]byte, bool, error) {
 		reads++
 		if reads > 1 {
 			return []byte("[nope]\n"), true, nil
 		}
+
 		return []byte(answers[0]), true, nil
 	}
 	if _, err := (config.Writer{Path: path, Read: broken}).RemoveProfile("work"); !errors.Is(err, config.ErrConfig) {
@@ -305,26 +376,32 @@ func TestRemoveProfileRefusesAConcurrentEdit(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	write(t, path, "[profiles.home.cache]\noffline = true\n")
+
 	read := func(string) ([]byte, bool, error) {
 		return []byte("[profiles.work.cache]\noffline = true\n"), true, nil
 	}
 	if _, err := (config.Writer{Path: path, Read: read}).RemoveProfile("work"); !errors.Is(err, config.ErrConfigChanged) {
 		t.Fatal(err)
 	}
+
 	if got, _ := os.ReadFile(path); string(got) != "[profiles.home.cache]\noffline = true\n" {
 		t.Fatalf("%q", got)
 	}
 }
 
+// TestRemoveProfileLockBusy pins that RemoveProfile fails with ErrConfigBusy while another holder
+// has the file's lock.
 func TestRemoveProfileLockBusy(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "config.toml")
 	write(t, path, "[profiles.work.cache]\noffline = true\n")
+
 	unlock, err := config.LockFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer unlock()
+
 	if _, err := (config.Writer{Path: path}).RemoveProfile("work"); !errors.Is(err, config.ErrConfigBusy) {
 		t.Fatal(err)
 	}

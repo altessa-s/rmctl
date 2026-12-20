@@ -171,38 +171,51 @@ func New(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			local := cliutil.LocalArchive(args[0])
 			if opts.Document != "" && !local {
 				return cliutil.Usagef("%s: --id picks a document of a local .rmdoc archive; name a cloud document by its path or id", f.name)
 			}
+
 			if local {
 				if err = f.onlyFolder(cmd, "a local archive"); err != nil {
 					return err
 				}
 			}
+
 			r, err := cliutil.Need(cmd, env, func(s cliutil.Services) port.Rendering { return s.Rendering })
 			if err != nil {
 				return err
 			}
+
 			opts, finish := progressOptions(cmd, env, opts)
 			defer finish()
+
 			if local {
 				report, rerr := r.RenderFile(cmd.Context(), args[0], f.dest, opts)
+
 				finish()
+
 				return answer(cmd, env, opts.Unreadable, report, rerr)
 			}
+
 			folder, err := r.Folder(cmd.Context(), args[0])
 			if err != nil {
 				return cliutil.PagesErr("render", err)
 			}
+
 			if folder {
 				return f.renderTree(cmd, env, r, args[0], opts, finish)
 			}
+
 			if err = f.onlyFolder(cmd, "a document"); err != nil {
 				return err
 			}
+
 			report, err := r.Render(cmd.Context(), args[0], f.dest, opts)
+
 			finish()
+
 			return answer(cmd, env, opts.Unreadable, report, err)
 		},
 	}
@@ -222,6 +235,7 @@ func New(env *cliutil.Env) *cobra.Command {
 	fl.BoolVar(&f.tree.Incremental, "incremental", false, "with a folder: skip a document whose PDF is there, drawn from it as it is with these options")
 	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, "with a folder: documents at a time (0: the default)")
 	completeValues(cmd)
+
 	return cmd
 }
 
@@ -246,6 +260,7 @@ func names[T ~string](values []T) []string {
 	for i, v := range values {
 		out[i] = string(v)
 	}
+
 	return out
 }
 
@@ -255,7 +270,9 @@ func answer(cmd *cobra.Command, env *cliutil.Env, policy port.Unreadable, report
 	if err != nil {
 		return cliutil.PagesErr("render", err)
 	}
+
 	notes(cmd.ErrOrStderr(), "", report, policy)
+
 	return env.Emit(cmd, output.Fields(renderView{
 		Path: report.Path, Pages: report.Pages, SkippedBlocks: report.SkippedBlocks,
 		RefusedPages: report.RefusedPages, LinksDropped: report.LinksDropped, UnreadablePages: report.UnreadablePages, MissingPages: report.MissingPages,
@@ -280,6 +297,7 @@ func (f *flags) onlyFolder(cmd *cobra.Command, what string) error {
 			return cliutil.Usagef("%s: --%s is for a folder; %s is drawn on its own", f.name, name, what)
 		}
 	}
+
 	return nil
 }
 
@@ -294,21 +312,28 @@ func (f *flags) renderTree(cmd *cobra.Command, env *cliutil.Env, r port.Renderin
 	case f.dest != "" && formats[strings.ToLower(strings.TrimPrefix(filepath.Ext(f.dest), "."))] != "":
 		return cliutil.Usagef("%s: %s is a folder: -o names the directory its PDFs go into, not a file such as %s", f.name, query, f.dest)
 	}
+
 	report, err := r.RenderTree(cmd.Context(), query, f.dest, opts, f.tree)
+
 	finish()
+
 	if err != nil && (len(report.Documents) == 0 || cmd.Context().Err() != nil) {
 		return cliutil.PagesErr("render", err)
 	}
+
 	w := cmd.ErrOrStderr()
 	for _, d := range report.Documents {
 		notes(w, d.LibraryPath+": ", d.Report, opts.Unreadable)
 	}
+
 	if len(report.Documents) == 0 && !env.JSON(cmd) {
 		cliutil.Notef(w, "no document to draw below %s", query)
 	}
+
 	if eerr := env.Emit(cmd, treeResult(report)); eerr != nil {
 		return eerr
 	}
+
 	return cliutil.PagesErr("render", err)
 }
 
@@ -349,24 +374,29 @@ func treeResult(r port.RenderTreeReport) output.Result {
 		{Title: "pages", Role: output.RoleCount},
 		{Title: "error", Role: output.RoleText},
 	}}
+
 	for _, d := range r.Documents {
 		dv := treeDocument{
 			Path: d.Report.Path, Document: d.LibraryPath, ID: string(d.Document.ID), Status: string(d.Status), Pages: d.Report.Pages,
 			SkippedBlocks: d.Report.SkippedBlocks, RefusedPages: d.Report.RefusedPages, LinksDropped: d.Report.LinksDropped,
 			UnreadablePages: d.Report.UnreadablePages, MissingPages: d.Report.MissingPages,
 		}
+
 		pages := output.Count(d.Report.Pages)
 		if d.Status != port.RenderRendered {
 			pages = output.Text("")
 		}
+
 		if d.Err != nil {
 			dv.Error = d.Err.Error()
 		}
+
 		v.Documents = append(v.Documents, dv)
 		t.Rows = append(t.Rows, []output.Cell{
 			output.Text(dv.Status), output.Path(dv.Path), output.Path(dv.Document), pages, output.Text(dv.Error),
 		})
 	}
+
 	total := output.Record{Fields: []output.Field{
 		{Key: "dir", Value: output.Path(r.Dir)},
 		{Key: "documents", Value: output.Count(len(r.Documents))},
@@ -374,6 +404,7 @@ func treeResult(r port.RenderTreeReport) output.Result {
 		{Key: "unchanged", Value: output.Count(v.Unchanged)},
 		{Key: "failed", Value: output.Count(v.Failed)},
 	}}
+
 	return output.Result{JSON: v, Doc: output.Doc{t, total}}
 }
 
@@ -381,22 +412,28 @@ func treeResult(r port.RenderTreeReport) output.Result {
 // combination that cannot be drawn.
 func (f *flags) options(cmd *cobra.Command) (port.RenderOptions, error) {
 	changed := cmd.Flags().Changed
+
 	opts := port.RenderOptions{
 		Paper: port.Paper(strings.ToLower(f.paper)), Document: f.id, NoTemplates: f.noTemplate,
 	}
 	if !slices.Contains(papers, opts.Paper) {
 		return opts, cliutil.Usagef("%s: unknown --paper %q: use a4, letter or tablet", f.name, f.paper)
 	}
+
 	policy, err := cliutil.UnreadablePages(cmd)
 	if err != nil {
 		return opts, err
 	}
+
 	opts.Unreadable = policy
+
 	format, err := f.chosenFormat(changed)
 	if err != nil {
 		return opts, err
 	}
+
 	opts.Format = format
+
 	image := format == port.FormatPNG || format == port.FormatJPEG
 	switch {
 	case format == port.FormatPDF && changed("page"):
@@ -412,31 +449,40 @@ func (f *flags) options(cmd *cobra.Command) (port.RenderOptions, error) {
 	case changed("grain") && format != port.FormatPDF:
 		return opts, cliutil.Usagef("%s: --grain is for a whole document drawn as a PDF", f.name)
 	}
+
 	if format == port.FormatPDF {
 		opts.Mode = port.PDFMode(strings.ToLower(f.mode))
 		if !slices.Contains(modes, opts.Mode) {
 			return opts, cliutil.Usagef("%s: unknown --mode %q: use fresh, preserving or recomposed", f.name, f.mode)
 		}
+
 		opts.Grain = port.PDFGrain(strings.ToLower(f.grain))
 		if !slices.Contains(grains, opts.Grain) {
 			return opts, cliutil.Usagef("%s: unknown --grain %q: use mask or group", f.name, f.grain)
 		}
+
 		return opts, nil
 	}
+
 	if f.page < 1 {
 		return opts, cliutil.Usagef("%s: --page %d: pages count from 1", f.name, f.page)
 	}
+
 	opts.Page = f.page
 	if !image {
 		return opts, nil
 	}
+
 	if f.scale <= 0 {
 		return opts, cliutil.Usagef("%s: --scale %g: it must be above 0", f.name, f.scale)
 	}
+
 	if f.quality < 0 || f.quality > 100 {
 		return opts, cliutil.Usagef("%s: --quality %d: use 1 to 100, or 0 for the default", f.name, f.quality)
 	}
+
 	opts.Scale, opts.Quality = f.scale, f.quality
+
 	return opts, nil
 }
 
@@ -448,14 +494,18 @@ func (f *flags) chosenFormat(changed func(string) bool) (port.Format, error) {
 		if !ok {
 			return "", cliutil.Usagef("%s: unknown --format %q: use pdf, png, jpg or svg", f.name, f.format)
 		}
+
 		return format, nil
 	}
+
 	if format, ok := formats[strings.ToLower(strings.TrimPrefix(filepath.Ext(f.dest), "."))]; ok {
 		return format, nil
 	}
+
 	if changed("page") {
 		return port.FormatPNG, nil
 	}
+
 	return port.FormatPDF, nil
 }
 
@@ -465,16 +515,20 @@ func notes(w io.Writer, prefix string, r port.RenderReport, unreadable port.Unre
 	if r.SkippedBlocks > 0 {
 		cliutil.Notef(w, "%s%d blocks of the pages did not parse and were left out", prefix, r.SkippedBlocks)
 	}
+
 	if r.RefusedPages > 0 {
 		cliutil.Notef(w, "%s%d pages name a page the original PDF does not have; they are drawn without it", prefix, r.RefusedPages)
 	}
+
 	if r.UnreadablePages > 0 {
 		drawn := `with "Rendering error" in their place`
 		if unreadable == port.UnreadableBlank {
 			drawn = "as pages nobody wrote on"
 		}
+
 		cliutil.Notef(w, "%s%d pages do not parse and are drawn %s; --unreadable-pages strict fails on them instead", prefix, r.UnreadablePages, drawn)
 	}
+
 	if r.LinksDropped > 0 {
 		cliutil.Notef(w, "%s%d links of the original PDF could not be carried over; --mode preserving or recomposed keeps them", prefix, r.LinksDropped)
 	}
@@ -485,5 +539,6 @@ func notes(w io.Writer, prefix string, r port.RenderReport, unreadable port.Unre
 func progressOptions(cmd *cobra.Command, env *cliutil.Env, opts port.RenderOptions) (port.RenderOptions, func()) {
 	pages, download, done := cliutil.RenderProgress(env.ProgressStreams(cmd))
 	opts.Progress, opts.DownloadProgress = pages, download
+
 	return opts, done
 }

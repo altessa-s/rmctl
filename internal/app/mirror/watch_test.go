@@ -21,6 +21,8 @@ import (
 // notifier delivers the events a test sends, until its context ends.
 type notifier struct{ events chan port.Event }
 
+// Listen delivers each event received on the channel to on until the context ends, then returns the
+// context error.
 func (n notifier) Listen(ctx context.Context, on func(port.Event)) error {
 	for {
 		select {
@@ -52,6 +54,7 @@ func watch(t *testing.T, f *fixture, opts port.MirrorRunOptions) *watching {
 // watchWith is watch with the file watcher dirs.
 func watchWith(t *testing.T, f *fixture, opts port.MirrorRunOptions, dirs port.DirWatcher) *watching {
 	t.Helper()
+
 	w := &watching{
 		f: f, timer: porttest.NewTimer(now), events: make(chan port.Event, 8),
 		passes: make(chan port.MirrorPass, 32), done: make(chan error, 1),
@@ -60,21 +63,28 @@ func watchWith(t *testing.T, f *fixture, opts port.MirrorRunOptions, dirs port.D
 	d.Notifier = notifier{events: w.events}
 	d.Dirs = dirs
 	engine := mirror.NewEngine(d)
+
 	w.ctx, w.cancel = context.WithCancel(t.Context())
 	go func() { w.done <- engine.Watch(w.ctx, f.spec, opts, func(p port.MirrorPass) { w.passes <- p }) }()
+
 	t.Cleanup(w.stop)
+
 	return w
 }
 
+// stop cancels the watch, waits for it to return and puts the result back so a repeated stop does
+// not block.
 func (w *watching) stop() {
 	w.cancel()
 	<-w.done
+
 	w.done <- nil
 }
 
 // next is the next pass reported.
 func (w *watching) next(t *testing.T) port.MirrorPass {
 	t.Helper()
+
 	select {
 	case p := <-w.passes:
 		return p
@@ -88,23 +98,29 @@ func (w *watching) next(t *testing.T) port.MirrorPass {
 // goroutines race each other to the next pass.
 func (w *watching) drive(t *testing.T) port.MirrorPass {
 	t.Helper()
+
 	for range 500 {
 		select {
 		case p := <-w.passes:
 			return p
 		case <-time.After(10 * time.Millisecond):
 		}
+
 		w.timer.Wake()
 	}
+
 	t.Fatal("no pass")
+
 	return port.MirrorPass{}
 }
 
 // sleepers waits until n goroutines of the watch sleep.
 func (w *watching) sleepers(t *testing.T, n int) {
 	t.Helper()
+
 	ctx, cancel := context.WithTimeout(w.ctx, 10*time.Second)
 	defer cancel()
+
 	if !w.timer.WaitSleepers(ctx, n) {
 		t.Fatalf("%d sleepers, want %d", w.timer.Sleepers(), n)
 	}
@@ -119,6 +135,7 @@ func TestWatch(t *testing.T) {
 	f.pdfFile("Paper.pdf", "%PDF one", 1, time10)
 	w := watch(t, f, port.MirrorRunOptions{Watch: true})
 	want(t, w.next(t), "adopt Paper.pdf")
+
 	if !f.disk.Held(filepath.Join(dir, domain.MirrorLockName)) {
 		t.Fatal("the watch does not hold the lock")
 	}
@@ -134,12 +151,17 @@ func TestWatch(t *testing.T) {
 	// The first connection is no change; a library event is, and so is a
 	// reconnection.
 	w.events <- port.Event{Kind: port.EventConnected}
+
 	w.events <- port.Event{Kind: port.EventDropped}
+
 	w.events <- port.Event{Kind: port.EventLibrary, SyncComplete: true}
+
 	w.sleepers(t, 2)
 	w.timer.Wake()
 	want(t, w.next(t))
+
 	w.events <- port.Event{Kind: port.EventConnected}
+
 	w.sleepers(t, 2)
 	w.timer.Wake()
 	want(t, w.next(t))
@@ -173,13 +195,18 @@ func TestWatchBacksOff(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	f.cloud.Fail["Root"] = errBoom
+
 	w := watch(t, f, port.MirrorRunOptions{Watch: true})
 	if p := w.next(t); !errors.Is(p.Err, errBoom) {
 		t.Fatal(p.Err)
 	}
+
 	w.sleepers(t, 2)
+
 	f.cloud.Fail["Root"] = nil
+
 	w.timer.Wake()
+
 	if p := w.next(t); p.Err != nil {
 		t.Fatal(p.Err)
 	}
@@ -193,23 +220,30 @@ func TestWatchWaitsForTheDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	w := watch(t, f, port.MirrorRunOptions{Watch: true})
 	if p := w.next(t); !errors.Is(p.Err, port.ErrMirrorBusy) {
 		t.Fatal(p.Err)
 	}
+
 	w.sleepers(t, 1)
+
 	_ = release()
+
 	w.timer.Wake()
+
 	if p := w.next(t); p.Err != nil {
 		t.Fatal(p.Err)
 	}
 	// Stopped while waiting for the lock: it ends.
 	f2 := setup(t, true)
 	f2.spec.Dir = "/gone"
+
 	w2 := watch(t, f2, port.MirrorRunOptions{Watch: true})
 	if p := w2.next(t); p.Err == nil || !strings.Contains(p.Err.Error(), "mounted") {
 		t.Fatal(p.Err)
 	}
+
 	w2.sleepers(t, 1)
 	w2.cancel()
 }
@@ -221,12 +255,16 @@ func TestWatchWithoutCallback(t *testing.T) {
 	timer := porttest.NewTimer(now)
 	engine := f.build(true, timer)
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan error, 1)
 	go func() { done <- engine.Watch(ctx, f.spec, port.MirrorRunOptions{}, nil) }()
+
 	if !timer.WaitSleepers(ctx, 1) {
 		t.Fatal("no sleeper")
 	}
+
 	cancel()
+
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -264,6 +302,7 @@ func TestWatchFallsBackToPolling(t *testing.T) {
 		if i == 500 {
 			t.Fatalf("the watcher was started %d times", dirs.Starts())
 		}
+
 		w.timer.Wake()
 		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // gives the watch's goroutines their turn
 	}
@@ -290,6 +329,7 @@ func TestWatchTakesAFileOnceSettled(t *testing.T) {
 	t.Parallel()
 	f := setup(t, true)
 	f.pdfFile("New.pdf", "%PDF new", 1, now)
+
 	dirs := porttest.NewDirWatcher(true)
 	w := watchWith(t, f, port.MirrorRunOptions{Watch: true}, dirs)
 	want(t, w.next(t), "skip New.pdf")

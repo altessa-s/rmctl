@@ -57,7 +57,9 @@ var (
 func (c *SyncCache) Get(hash string) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	b, ok := c.blobs[hash]
+
 	return slices.Clone(b), ok
 }
 
@@ -66,8 +68,10 @@ func (c *SyncCache) Put(hash string, data []byte) {
 	if Hash(data) != hash {
 		return
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.blobs[hash] = slices.Clone(data)
 }
 
@@ -75,7 +79,9 @@ func (c *SyncCache) Put(hash string, data []byte) {
 func (c *SyncCache) Holds(hash string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	_, ok := c.blobs[hash]
+
 	return ok
 }
 
@@ -83,7 +89,9 @@ func (c *SyncCache) Holds(hash string) bool {
 func (c *SyncCache) IndexSize(hash string) (int64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	n, ok := c.Indexes[hash]
+
 	return n, ok
 }
 
@@ -92,17 +100,22 @@ func (c *SyncCache) Fill(hash string, write func(w io.Writer) error) error {
 	if c.FailFill != nil {
 		return c.FailFill
 	}
+
 	var buf bytes.Buffer
 	if err := write(&buf); err != nil {
 		return err
 	}
+
 	if Hash(buf.Bytes()) != hash {
 		return ErrHashMismatch
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.blobs[hash] = buf.Bytes()
 	c.fills++
+
 	return nil
 }
 
@@ -110,6 +123,7 @@ func (c *SyncCache) Fill(hash string, write func(w io.Writer) error) error {
 func (c *SyncCache) Fills() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return c.fills
 }
 
@@ -118,6 +132,7 @@ func (c *SyncCache) Fills() int {
 func (c *SyncCache) Drop(hash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	delete(c.blobs, hash)
 	c.removed()
 }
@@ -127,6 +142,7 @@ func (c *SyncCache) Drop(hash string) {
 func (c *SyncCache) KeepIndex(hash string, size int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if _, ok := c.Indexes[hash]; !ok {
 		c.Indexes[hash] = size
 	}
@@ -137,6 +153,7 @@ func (c *SyncCache) KeepIndex(hash string, size int64) {
 func (c *SyncCache) DropIndex(hash string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	delete(c.Indexes, hash)
 	c.removed()
 }
@@ -146,13 +163,16 @@ func (c *SyncCache) DropIndex(hash string) {
 func (c *SyncCache) Usage() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	var n int64
 	for _, b := range c.blobs {
 		n += int64(len(b))
 	}
+
 	for _, size := range c.Indexes {
 		n += size
 	}
+
 	return n
 }
 
@@ -166,9 +186,11 @@ func (c *SyncCache) BudgetSource() string { return c.Source }
 func (c *SyncCache) LastSync() (port.SyncMark, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if c.mark == nil {
 		return port.SyncMark{}, false
 	}
+
 	return *c.mark, true
 }
 
@@ -177,8 +199,10 @@ func (c *SyncCache) MarkSync(m port.SyncMark) {
 	if c.BeforeMark != nil {
 		c.BeforeMark()
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.mark = &m
 }
 
@@ -186,6 +210,7 @@ func (c *SyncCache) MarkSync(m port.SyncMark) {
 func (c *SyncCache) DropSync() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.mark = nil
 }
 
@@ -194,9 +219,11 @@ func (c *SyncCache) DropSync() {
 func (c *SyncCache) Removals() (string, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if c.UnknownRemovals {
 		return "", false
 	}
+
 	return strconv.Itoa(c.removals), true
 }
 

@@ -25,14 +25,18 @@ type Tracker struct {
 // New starts a transfer with the given file sizes, emitting its initial totals.
 func New(report func(port.SyncProgress), sizes []int64) *Tracker {
 	t := &Tracker{report: report, sizes: append([]int64(nil), sizes...), bytes: make([]int64, len(sizes)), finished: make([]bool, len(sizes))}
+
 	t.state.FilesTotal = len(sizes)
 	for _, n := range sizes {
 		t.state.BytesTotal += max(n, 0)
 	}
+
 	t.emit()
+
 	return t
 }
 
+// emit sends the current progress to the callback.
 func (t *Tracker) emit() {
 	if t.report != nil {
 		t.report(t.state)
@@ -44,9 +48,11 @@ func (t *Tracker) File(i int) port.Progress {
 	if t.report == nil {
 		return nil
 	}
+
 	return func(n, _ int64) {
 		t.mu.Lock()
 		defer t.mu.Unlock()
+
 		n = min(max(n, t.bytes[i]), max(t.sizes[i], 0))
 		t.state.Bytes += n - t.bytes[i]
 		t.bytes[i] = n
@@ -59,9 +65,11 @@ func (t *Tracker) File(i int) port.Progress {
 func (t *Tracker) Finish(i int) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.finished[i] {
 		return
 	}
+
 	t.finished[i] = true
 	t.state.Files++
 	t.state.Bytes += max(t.sizes[i], 0) - t.bytes[i]

@@ -16,12 +16,15 @@ func BenchmarkRoot(b *testing.B) {
 	for _, n := range []int{100, 10000} {
 		b.Run(fmt.Sprintf("records=%d", n), func(b *testing.B) {
 			double, c := registered(b)
+
 			items := make([]clouddouble.Item, 0, n)
 			for i := range n {
 				items = append(items, clouddouble.Item{ID: fmt.Sprintf("doc-%05d", i), Name: "D", Kind: clouddouble.Notebook, Minimal: true})
 			}
+
 			double.Seed(b, items...)
 			b.ReportAllocs()
+
 			for b.Loop() {
 				state, err := c.Root(b.Context())
 				if err != nil || len(state.Records) != n {

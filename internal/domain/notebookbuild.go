@@ -94,6 +94,7 @@ func ColumnFor(s Sheet) TextColumn {
 			return c
 		}
 	}
+
 	return ColumnNarrow
 }
 
@@ -113,27 +114,35 @@ func Paginate(paragraphs []Paragraph, d Device) ([][]Paragraph, error) {
 	sheet := SheetOf(d)
 	linesPerPage := max(minLines, int(sheet.CanvasHeight-pageMargin)/lineHeight)
 	charsPerLine := max(minLineChars, int(ColumnFor(sheet).Width())/glyphWidth)
+
 	var pages [][]Paragraph
+
 	page := make([]Paragraph, 0, min(len(paragraphs), linesPerPage))
 	used := 0
+
 	for _, p := range paragraphs {
 		lines := max(1, (utf8.RuneCountInString(p.Text)+charsPerLine-1)/charsPerLine)
 		if used > 0 && used+lines > linesPerPage {
 			pages = append(pages, page)
 			page, used = make([]Paragraph, 0, linesPerPage), 0
 		}
+
 		page = append(page, p)
 		used += lines
 	}
+
 	if len(page) > 0 || len(pages) == 0 {
 		if len(page) == 0 {
 			page = []Paragraph{{Style: StylePlain}}
 		}
+
 		pages = append(pages, page)
 	}
+
 	if len(pages) > MaxNotebookPages {
 		return nil, ErrTooManyPages
 	}
+
 	return pages, nil
 }
 
@@ -148,22 +157,26 @@ func IndexKey(i int) string {
 	return "b" + strings.Repeat("z", i/idxBase) + string(idxLetters[i%idxBase+1])
 }
 
+// stamped is a value with the time of its last change.
 type stamped[T any] struct {
 	Timestamp string `json:"timestamp"`
 	Value     T      `json:"value"`
 }
 
+// notebookPage is a page of a notebook being built.
 type notebookPage struct {
 	ID       string          `json:"id"`
 	Idx      stamped[string] `json:"idx"`
 	Template stamped[string] `json:"template"`
 }
 
+// authorID is the identifier of the author of a change.
 type authorID struct {
 	First  string `json:"first"`
 	Second int    `json:"second"`
 }
 
+// cPages is the page list of a content file.
 type cPages struct {
 	LastOpened stamped[string] `json:"lastOpened"`
 	Original   stamped[int]    `json:"original"`
@@ -211,13 +224,16 @@ func NewNotebookContent(pageIDs []string, author string, tags []Tag) []byte {
 			Template: stamped[string]{Timestamp: "1:1", Value: DefaultTemplate},
 		}
 	}
+
 	first := ""
 	if len(pageIDs) > 0 {
 		first = pageIDs[0]
 	}
+
 	if tags == nil {
 		tags = []Tag{}
 	}
+
 	c := notebookContent{
 		CPages: cPages{
 			LastOpened: stamped[string]{Timestamp: "0:0", Value: first},
@@ -240,9 +256,11 @@ func NewNotebookContent(pageIDs []string, author string, tags []Tag) []byte {
 		TextScale:        1,
 		ZoomMode:         "bestFit",
 	}
+
 	out, err := json.Marshal(c, json.Deterministic(true))
 	if err != nil {
 		panic("domain: notebook content does not encode: " + err.Error())
 	}
+
 	return out
 }

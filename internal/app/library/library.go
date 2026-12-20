@@ -104,6 +104,7 @@ func New(roots port.RootStore, docs port.DocumentStore, blobs port.BlobStore, op
 	case blobs == nil:
 		panic("library: BlobStore is required")
 	}
+
 	l := &Library{
 		roots:       roots,
 		docs:        docs,
@@ -113,11 +114,13 @@ func New(roots port.RootStore, docs port.DocumentStore, blobs port.BlobStore, op
 		attempts:    DefaultAttempts,
 		memo:        map[domain.Record]loaded{},
 	}
+
 	for _, opt := range opts {
 		if opt != nil {
 			opt(l)
 		}
 	}
+
 	return l
 }
 
@@ -127,10 +130,12 @@ func (l *Library) Load(ctx context.Context) (*domain.Tree, port.RootState, error
 	if err != nil {
 		return nil, port.RootState{}, err
 	}
+
 	tree, err := l.Build(ctx, state)
 	if err == nil && l.listings != nil {
 		l.listings.PutListing(state.Hash, tree)
 	}
+
 	return tree, state, err
 }
 
@@ -143,11 +148,13 @@ func (l *Library) listCommitted(ctx context.Context, root port.RootState) {
 	if l.listings == nil {
 		return
 	}
+
 	tree, err := l.Build(ctx, root)
 	if err != nil {
 		l.log.Debug("listing of the committed root not kept", "err", err)
 		return
 	}
+
 	l.listings.PutListing(root.Hash, tree)
 }
 
@@ -156,12 +163,14 @@ func (l *Library) listCommitted(ctx context.Context, root port.RootState) {
 func (l *Library) Build(ctx context.Context, state port.RootState) (*domain.Tree, error) {
 	step, end := l.follow(state.Records)
 	defer end()
+
 	results, err := concurrency.ProcessCollect(ctx, state.Records,
 		func(ctx context.Context, rec domain.Record) (loaded, error) {
 			got, err := l.item(ctx, rec)
 			if err == nil {
 				step()
 			}
+
 			return got, err
 		},
 		concurrency.WithConcurrency[domain.Record](l.concurrency),
@@ -170,12 +179,14 @@ func (l *Library) Build(ctx context.Context, state port.RootState) (*domain.Tree
 	if err != nil {
 		return nil, err
 	}
+
 	items := make([]domain.Item, 0, len(results))
 	for _, r := range results {
 		if r.ok {
 			items = append(items, r.item)
 		}
 	}
+
 	return domain.NewTree(state.Generation, items), nil
 }
 
@@ -187,12 +198,16 @@ func (l *Library) follow(records []domain.Record) (step, end func()) {
 	if l.loads == nil || l.memoized(records) {
 		return func() {}, func() {}
 	}
+
 	var mu sync.Mutex
+
 	done, total := 0, len(records)
 	l.loads.LoadProgress(done, total)
+
 	return func() {
 		mu.Lock()
 		defer mu.Unlock()
+
 		done++
 		l.loads.LoadProgress(done, total)
 	}, l.loads.LoadDone
@@ -202,61 +217,77 @@ func (l *Library) follow(records []domain.Record) (step, end func()) {
 func (l *Library) memoized(records []domain.Record) bool {
 	l.memoMu.Lock()
 	defer l.memoMu.Unlock()
+
 	for _, rec := range records {
 		if _, ok := l.memo[rec]; !ok {
 			return false
 		}
 	}
+
 	return true
 }
 
+// item returns the item that rec describes, with its files.
 func (l *Library) item(ctx context.Context, rec domain.Record) (loaded, error) {
 	l.memoMu.Lock()
 	hit, ok := l.memo[rec]
 	l.memoMu.Unlock()
+
 	if ok {
 		return hit, nil
 	}
+
 	got, err := l.loadItem(ctx, rec)
 	if err != nil {
 		return loaded{}, err
 	}
+
 	l.memoMu.Lock()
 	l.memo[rec] = got
 	l.memoMu.Unlock()
+
 	return got, nil
 }
 
+// loadItem reads the metadata and content files of rec.
 func (l *Library) loadItem(ctx context.Context, rec domain.Record) (loaded, error) {
 	files, err := l.docs.Files(ctx, rec)
 	if err != nil {
 		return loaded{}, fmt.Errorf("read the index of %s: %w", rec.ID, err)
 	}
+
 	metaFile, ok := find(files, "metadata")
 	if !ok {
 		l.log.Warn("item without metadata skipped", "id", rec.ID)
 		return loaded{}, nil
 	}
+
 	data, err := l.Read(ctx, metaFile)
 	if err != nil {
 		return loaded{}, fmt.Errorf("read the metadata of %s: %w", rec.ID, err)
 	}
+
 	meta, err := domain.ParseMetadata(data)
 	if err != nil {
 		l.log.Warn("item with malformed metadata skipped", "id", rec.ID, "err", err)
 		return loaded{}, nil
 	}
+
 	if meta.Type() == domain.TypeTemplate {
 		return loaded{}, nil
 	}
+
 	var tags []string
+
 	if contentFile, ok := find(files, "content"); ok {
 		data, err := l.Read(ctx, contentFile)
 		if err != nil {
 			return loaded{}, fmt.Errorf("read the content of %s: %w", rec.ID, err)
 		}
+
 		tags = domain.ContentTags(data)
 	}
+
 	return loaded{item: domain.NewItem(rec, files, meta, tags), ok: true}, nil
 }
 
@@ -274,16 +305,20 @@ func (l *Library) Read(ctx context.Context, f domain.File) ([]byte, error) {
 			if f.Size <= 0 || size == f.Size {
 				return data, nil
 			}
+
 			l.log.Debug("cached blob size mismatch", "hash", f.Hash, "cached", size, "expected", f.Size)
 		}
 	}
+
 	data, err := l.blobs.Read(ctx, f)
 	if err != nil {
 		return nil, err
 	}
+
 	if l.cache != nil {
 		l.cache.Put(f.Hash, data)
 	}
+
 	return data, nil
 }
 
@@ -293,11 +328,14 @@ func (l *Library) Metadata(ctx context.Context, it domain.Item) (domain.Metadata
 	if !ok {
 		return domain.Metadata{}, domain.File{}, domain.MalformedFile("metadata", "missing from "+string(it.ID))
 	}
+
 	data, err := l.Read(ctx, f)
 	if err != nil {
 		return domain.Metadata{}, domain.File{}, err
 	}
+
 	meta, err := domain.ParseMetadata(data)
+
 	return meta, f, err
 }
 
@@ -317,40 +355,52 @@ type Change func(ctx context.Context, tree *domain.Tree, state port.RootState) (
 func (l *Library) Commit(ctx context.Context, change Change) (port.RootState, error) {
 	l.commitMu.Lock()
 	defer l.commitMu.Unlock()
+
 	for range l.attempts {
 		if err := ctx.Err(); err != nil {
 			return port.RootState{}, err
 		}
+
 		tree, state, err := l.Load(ctx)
 		if err != nil {
 			return port.RootState{}, err
 		}
+
 		records, err := change(ctx, tree, state)
 		if err != nil {
 			return port.RootState{}, err
 		}
+
 		if slices.Equal(records, state.Records) {
 			return state, nil
 		}
+
 		if err = ctx.Err(); err != nil {
 			return port.RootState{}, err
 		}
+
 		root, err := l.roots.CommitRoot(ctx, state, records)
 		if errors.Is(err, port.ErrRootConflict) {
 			l.log.Debug("root moved during a write; replaying the change")
 			continue
 		}
+
 		if err != nil {
 			if now, ok := l.landed(ctx, state, records); ok {
 				l.log.Warn("the root write failed, but the cloud holds the change", "err", err, "generation", now.Generation)
 				l.listCommitted(ctx, now)
+
 				return now, nil
 			}
+
 			return port.RootState{}, err
 		}
+
 		l.listCommitted(ctx, root)
+
 		return root, nil
 	}
+
 	return port.RootState{}, port.ErrRootConflict
 }
 
@@ -368,38 +418,49 @@ const readBackTimeout = 5 * time.Second
 func (l *Library) landed(ctx context.Context, base port.RootState, records []domain.Record) (port.RootState, bool) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBackTimeout)
 	defer cancel()
+
 	now, err := l.roots.Root(ctx)
 	if err != nil || now.Generation <= base.Generation {
 		return port.RootState{}, false
 	}
+
 	held := make(map[domain.ItemID]domain.Record, len(now.Records))
 	for _, rec := range now.Records {
 		held[rec.ID] = rec
 	}
+
 	kept := make(map[domain.ItemID]bool, len(records))
 	changed := false
+
 	for _, rec := range records {
 		kept[rec.ID] = true
 		if slices.Contains(base.Records, rec) {
 			continue
 		}
+
 		changed = true
+
 		if held[rec.ID] != rec {
 			return port.RootState{}, false
 		}
 	}
+
 	for _, rec := range base.Records {
 		if kept[rec.ID] {
 			continue
 		}
+
 		changed = true
+
 		if _, ok := held[rec.ID]; ok {
 			return port.RootState{}, false
 		}
 	}
+
 	if !changed && !slices.Equal(now.Records, records) {
 		return port.RootState{}, false
 	}
+
 	return now, true
 }
 
@@ -412,6 +473,7 @@ func Replace(records []domain.Record, rec domain.Record) ([]domain.Record, bool)
 			return out, true
 		}
 	}
+
 	return out, false
 }
 
@@ -424,14 +486,17 @@ func ReplaceFile(files []domain.File, f domain.File) []domain.File {
 			return out
 		}
 	}
+
 	return append(out, f)
 }
 
+// find returns the first file of files with the extension ext.
 func find(files []domain.File, ext string) (domain.File, bool) {
 	for _, f := range files {
 		if f.Extension() == ext {
 			return f, true
 		}
 	}
+
 	return domain.File{}, false
 }

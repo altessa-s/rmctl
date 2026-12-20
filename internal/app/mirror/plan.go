@@ -88,18 +88,24 @@ type planner struct {
 func (p *planner) plan() []step {
 	p.claimedLocal = map[string]bool{}
 	p.claimedCloud = map[domain.ItemID]bool{}
+
 	var missing []domain.ItemID
+
 	for _, id := range slices.Sorted(maps.Keys(p.j.Items)) {
 		if p.tracked(id) {
 			missing = append(missing, id)
 		}
 	}
+
 	p.localRenames(missing)
 	p.newFiles()
+
 	if p.spec.PullNew {
 		p.tabletDocuments()
 	}
+
 	slices.SortStableFunc(p.steps, func(a, b step) int { return cmp.Or(cmp.Compare(a.kind, b.kind), strings.Compare(a.path, b.path)) })
+
 	return p.steps
 }
 
@@ -109,29 +115,37 @@ func (p *planner) plan() []step {
 func (p *planner) tracked(id domain.ItemID) (missing bool) {
 	e := p.j.Items[id]
 	p.claimedCloud[id] = true
+
 	c, inCloud := p.snap.docs[id]
 	if e.Detached {
 		f, inLocal := p.local.find(e.Path)
 		if inLocal {
 			p.claimedLocal[f.Path] = true
 		}
+
 		if !inCloud && !inLocal {
 			p.add(step{kind: stepForget, id: id, path: e.Path})
 		}
+
 		return false
 	}
+
 	if e.Path == "" {
 		if !inCloud {
 			p.add(step{kind: stepRemoveDrawing, id: id, path: e.Output})
 		}
+
 		return false
 	}
+
 	cur := e.Path
+
 	f, inLocal := p.local.find(cur)
 	if inLocal {
 		cur = f.Path
 		p.claimedLocal[cur] = true
 	}
+
 	if inLocal && inCloud && (!sameName(c.item.Name, e.Name) || c.item.Parent != e.Parent) {
 		want := c.localPath(strings.TrimPrefix(path.Ext(cur), "."))
 		if _, taken := p.local.find(want); !sameName(want, cur) && !p.claimedLocal[want] && !taken {
@@ -140,6 +154,7 @@ func (p *planner) tracked(id domain.ItemID) (missing bool) {
 			cur = want
 		}
 	}
+
 	switch {
 	case !inLocal && !inCloud:
 		p.add(step{kind: stepForget, id: id, path: e.Path})
@@ -150,6 +165,7 @@ func (p *planner) tracked(id domain.ItemID) (missing bool) {
 	default:
 		p.changed(id, e, cur, f, c)
 	}
+
 	return false
 }
 
@@ -157,37 +173,47 @@ func (p *planner) tracked(id domain.ItemID) (missing bool) {
 // its file changed, a refresh of the journal when anything else did.
 func (p *planner) changed(id domain.ItemID, e entry, cur string, f *localFile, c cloudDoc) {
 	cloudChanged := domain.DrawnFingerprint(c.item) != e.Content
+
 	refresh := step{kind: stepRefresh, id: id, path: cur, file: f, doc: c}
 	if f.sameStat(e) {
 		if c.item.Hash != e.Record || cur != e.Path {
 			p.add(refresh)
 		}
+
 		return
 	}
+
 	if !f.settled(p.now) {
 		p.add(step{kind: stepSkip, id: id, path: cur, detail: stillWriting})
 		return
 	}
+
 	sum, err := p.hash(f)
 	if err != nil {
 		p.add(step{kind: stepSkip, id: id, path: cur, detail: "cannot be read: " + err.Error()})
 		return
 	}
+
 	if sum == e.SHA256 {
 		p.add(refresh)
 		return
 	}
+
 	if !strings.EqualFold(path.Ext(cur), ".pdf") {
 		// An EPUB has no update that keeps annotations: one without any is
 		// replaced whole; one with them is left as it is.
 		if domain.Annotated(c.item) {
 			p.add(step{kind: stepSkip, id: id, path: cur, detail: "an EPUB changed locally, annotated on the tablet: replacing it would lose " +
 				"its annotations; rmctl put --replace replaces it by hand"})
+
 			return
 		}
+
 		p.add(step{kind: stepUpdate, id: id, path: cur, file: f, doc: c, replace: true})
+
 		return
 	}
+
 	p.add(step{kind: stepUpdate, id: id, path: cur, file: f, doc: c, conflict: cloudChanged})
 }
 
@@ -196,29 +222,36 @@ func (p *planner) changed(id domain.ItemID, e entry, cur string, f *localFile, c
 // moved locally and follows; any other was deleted, and goes to the trash.
 func (p *planner) localRenames(missing []domain.ItemID) {
 	bySum := map[string][]*localFile{}
+
 	if len(missing) > 0 {
 		for _, rel := range p.local.paths() {
 			f := p.local.files[rel]
 			if p.claimedLocal[rel] || !f.settled(p.now) {
 				continue
 			}
+
 			if sum, err := p.hash(f); err == nil {
 				bySum[sum] = append(bySum[sum], f)
 			}
 		}
 	}
+
 	for _, id := range missing {
 		e := p.j.Items[id]
+
 		c, inCloud := p.snap.docs[id]
 		if found := bySum[e.SHA256]; inCloud && len(found) == 1 && !p.claimedLocal[found[0].Path] {
 			p.claimedLocal[found[0].Path] = true
 			p.add(step{kind: stepMoveCloud, id: id, path: e.Path, to: found[0].Path, file: found[0], doc: c})
+
 			continue
 		}
+
 		if !inCloud {
 			p.add(step{kind: stepForget, id: id, path: e.Path})
 			continue
 		}
+
 		p.add(step{kind: stepTrash, id: id, path: e.Path, doc: c})
 	}
 }
@@ -227,35 +260,44 @@ func (p *planner) localRenames(missing []domain.ItemID) {
 // document of its name already in its folder, or is uploaded.
 func (p *planner) newFiles() {
 	byPath := map[string]domain.ItemID{}
+
 	for _, id := range p.snap.sorted() {
 		c := p.snap.docs[id]
+
 		ext := c.item.Kind.Extension()
 		if p.claimedCloud[id] || ext == "" {
 			continue
 		}
+
 		key := fetch.NameKey(c.localPath(ext))
 		if _, taken := byPath[key]; !taken {
 			byPath[key] = id
 		}
 	}
+
 	for _, rel := range p.local.paths() {
 		if p.claimedLocal[rel] {
 			continue
 		}
+
 		f := p.local.files[rel]
 		if !f.settled(p.now) {
 			p.add(step{kind: stepSkip, path: rel, detail: stillWriting})
 			continue
 		}
+
 		if _, err := p.hash(f); err != nil {
 			p.add(step{kind: stepSkip, path: rel, detail: "cannot be read: " + err.Error()})
 			continue
 		}
+
 		if id, ok := byPath[fetch.NameKey(rel)]; ok && !p.claimedCloud[id] {
 			p.claimedCloud[id] = true
 			p.add(step{kind: stepAdopt, id: id, path: rel, file: f, doc: p.snap.docs[id]})
+
 			continue
 		}
+
 		p.add(step{kind: stepUpload, path: rel, file: f})
 	}
 }
@@ -267,11 +309,13 @@ func (p *planner) tabletDocuments() {
 		if p.claimedCloud[id] {
 			continue
 		}
+
 		p.claimedCloud[id] = true
 		p.add(step{kind: stepPull, id: id, doc: p.snap.docs[id]})
 	}
 }
 
+// add appends s to the plan.
 func (p *planner) add(s step) { p.steps = append(p.steps, s) }
 
 // The mass-deletion guard: a pass refuses the deletions of one side when
@@ -298,12 +342,15 @@ func guard(deletions, tracked int, empty bool, side string) string {
 	case deletions >= minShare && deletions*2 > tracked:
 		return pluralDeletions(deletions) + " is more than half of the " + strconv.Itoa(tracked) + " documents followed"
 	}
+
 	return ""
 }
 
+// pluralDeletions returns the phrase for n deletions.
 func pluralDeletions(n int) string {
 	if n == 1 {
 		return "1 deletion"
 	}
+
 	return strconv.Itoa(n) + " deletions"
 }

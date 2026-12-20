@@ -33,10 +33,13 @@ func (FS) Scan(dir string, prune func(rel string) bool) ([]port.LocalEntry, erro
 	if err != nil {
 		return nil, err
 	}
+
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s: not a directory", dir)
 	}
+
 	var out []port.LocalEntry
+
 	err = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
@@ -47,14 +50,18 @@ func (FS) Scan(dir string, prune func(rel string) bool) ([]port.LocalEntry, erro
 		case p == dir:
 			return nil
 		}
+
 		rel, _ := filepath.Rel(dir, p) //nolint:errcheck // p is below dir: the walk found it there
+
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			if prune != nil && prune(rel) {
 				return filepath.SkipDir
 			}
+
 			return nil
 		}
+
 		if !d.Type().IsRegular() {
 			return nil
 		}
@@ -62,12 +69,15 @@ func (FS) Scan(dir string, prune func(rel string) bool) ([]port.LocalEntry, erro
 		if fi, ierr := d.Info(); ierr == nil {
 			out = append(out, port.LocalEntry{Path: rel, Size: fi.Size(), ModTime: fi.ModTime()})
 		}
+
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	slices.SortFunc(out, func(a, b port.LocalEntry) int { return strings.Compare(a.Path, b.Path) })
+
 	return out, nil
 }
 
@@ -82,9 +92,11 @@ func (FS) Move(from, to string) error {
 	if err := os.MkdirAll(filepath.Dir(to), dirMode); err != nil {
 		return err
 	}
+
 	if sameFile(from, to) {
 		return os.Rename(from, to)
 	}
+
 	return renameNoReplace(from, to)
 }
 
@@ -94,11 +106,14 @@ func sameFile(from, to string) bool {
 	if from == to || !strings.EqualFold(norm.NFC.String(from), norm.NFC.String(to)) {
 		return false
 	}
+
 	a, err := os.Lstat(from)
 	if err != nil {
 		return false
 	}
+
 	b, err := os.Lstat(to)
+
 	return err == nil && os.SameFile(a, b)
 }
 
@@ -110,13 +125,17 @@ func (FS) Lock(path string) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	busy, err := flock.TryLock(f)
 	if err != nil || busy {
 		_ = f.Close()
+
 		if busy {
 			return nil, port.ErrMirrorBusy
 		}
+
 		return nil, fmt.Errorf("lock %s: %w", path, err)
 	}
+
 	return func() error { return errors.Join(flock.Unlock(f), f.Close()) }, nil
 }

@@ -28,15 +28,18 @@ func (s *Service) Rename(ctx context.Context, query, name string) (port.Edited, 
 	case strings.Contains(name, "/"):
 		return port.Edited{}, fmt.Errorf("%q: %w", name, domain.ErrSlashInName)
 	}
+
 	out, err := s.editItems(ctx, []string{query}, false, nil, func(_ domain.Item, meta domain.Metadata, _ []byte) (domain.Metadata, []byte, bool, error) {
 		if meta.VisibleName() == name {
 			return meta, nil, false, nil
 		}
+
 		return meta.Renamed(name, s.clock.Now()), nil, true, nil
 	})
 	if err != nil {
 		return port.Edited{}, err
 	}
+
 	return out[0], nil
 }
 
@@ -46,6 +49,7 @@ func (s *Service) Pin(ctx context.Context, queries []string, on bool) ([]port.Ed
 		if meta.Pinned() == on {
 			return meta, nil, false, nil
 		}
+
 		return meta.WithPinned(on, s.clock.Now()), nil, true, nil
 	})
 }
@@ -57,22 +61,28 @@ func (s *Service) Tag(ctx context.Context, queries []string, add, remove []strin
 		if it.Kind.IsFolder() {
 			return fmt.Errorf("%s: %w", it.Name, domain.ErrFolderTags)
 		}
+
 		return nil
 	}
+
 	return s.editItems(ctx, queries, true, noFolders, func(cur domain.Item, meta domain.Metadata, content []byte) (domain.Metadata, []byte, bool, error) {
 		if err := noFolders(cur); err != nil {
 			return meta, nil, false, err
 		}
+
 		now := s.clock.Now()
 		before := domain.ContentTagList(content)
+
 		after := domain.WithoutTags(domain.MergeTags(before, add, now.UnixMilli()), remove)
 		if slices.Equal(domain.TagNames(before), domain.TagNames(after)) {
 			return meta, nil, false, nil
 		}
+
 		next, err := domain.ContentWithTags(content, after)
 		if err != nil {
 			return meta, nil, false, err
 		}
+
 		return meta.Edited(now), next, true, nil
 	})
 }
@@ -87,14 +97,18 @@ func (s *Service) editItems(ctx context.Context, queries []string, needContent b
 	if err != nil {
 		return nil, err
 	}
+
 	targets, err := resolveAll(tree, queries)
 	if err != nil {
 		return nil, err
 	}
+
 	seen := map[domain.ItemID]bool{}
+
 	targets = slices.DeleteFunc(targets, func(it domain.Item) bool {
 		dup := seen[it.ID]
 		seen[it.ID] = true
+
 		return dup
 	})
 	for _, it := range targets {
@@ -104,29 +118,37 @@ func (s *Service) editItems(ctx context.Context, queries []string, needContent b
 			}
 		}
 	}
+
 	var results []port.Edited
+
 	_, err = s.lib.Commit(ctx, func(ctx context.Context, tree *domain.Tree, state port.RootState) ([]domain.Record, error) {
 		records := state.Records
 		results = results[:0]
+
 		for _, target := range targets {
 			cur, ok := tree.Get(target.ID)
 			if !ok {
 				return nil, domain.ErrVanished
 			}
+
 			edited, rec, eerr := s.editOne(ctx, cur, needContent, fn)
 			if eerr != nil {
 				return nil, eerr
 			}
+
 			if edited.Changed {
 				records, _ = library.Replace(records, rec)
 			}
+
 			results = append(results, edited)
 		}
+
 		return records, nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	return results, nil
 }
 
@@ -137,37 +159,47 @@ func (s *Service) editOne(ctx context.Context, cur domain.Item, needContent bool
 	if err != nil {
 		return port.Edited{}, domain.Record{}, err
 	}
+
 	var content []byte
+
 	if needContent {
 		f, ok := cur.File("content")
 		if !ok {
 			return port.Edited{}, domain.Record{}, domain.MalformedFile("content", "missing from "+string(cur.ID))
 		}
+
 		if content, err = s.lib.Read(ctx, f); err != nil {
 			return port.Edited{}, domain.Record{}, err
 		}
 	}
+
 	nextMeta, nextContent, changed, err := fn(cur, meta, content)
 	if err != nil || !changed {
 		return port.Edited{Item: cur}, domain.Record{}, err
 	}
+
 	list := []named{{name: string(cur.ID) + ".metadata", body: nextMeta.Bytes()}}
+
 	tags := cur.Tags
 	if nextContent != nil {
 		list = append(list, named{name: string(cur.ID) + ".content", body: nextContent})
 		tags = domain.ContentTags(nextContent)
 	}
+
 	uploaded, err := s.uploadAll(ctx, list)
 	if err != nil {
 		return port.Edited{}, domain.Record{}, err
 	}
+
 	files := cur.Files
 	for _, f := range uploaded {
 		files = library.ReplaceFile(files, f)
 	}
+
 	rec, err := s.docs.PutIndex(ctx, cur.ID, files)
 	if err != nil {
 		return port.Edited{}, domain.Record{}, err
 	}
+
 	return port.Edited{Item: domain.NewItem(rec, files, nextMeta, tags), Changed: true}, rec, nil
 }

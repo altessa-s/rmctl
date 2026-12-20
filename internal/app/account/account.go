@@ -33,6 +33,7 @@ func New(registry port.Registry) *Service {
 	if registry == nil {
 		panic("account: Registry is required")
 	}
+
 	return &Service{registry: registry}
 }
 
@@ -42,18 +43,22 @@ func (s *Service) Register(ctx context.Context, code string, replace bool) error
 	if code == "" {
 		return ErrEmptyCode
 	}
+
 	registered, err := s.registry.IsRegistered(ctx)
 	if err != nil {
 		return err
 	}
+
 	if registered {
 		if !replace {
 			return ErrAlreadyRegistered
 		}
+
 		if err := s.registry.Forget(ctx); err != nil {
 			return fmt.Errorf("drop the stored token: %w", err)
 		}
 	}
+
 	return s.registry.Register(ctx, code)
 }
 
@@ -64,14 +69,17 @@ func (s *Service) Logout(ctx context.Context, revoke bool) error {
 	if err != nil {
 		return err
 	}
+
 	if !registered {
 		return nil
 	}
+
 	if revoke {
 		if err := s.registry.Revoke(ctx); err != nil {
 			return fmt.Errorf("revoke the device: %w", err)
 		}
 	}
+
 	return s.registry.Forget(ctx)
 }
 
@@ -81,9 +89,11 @@ func (s *Service) Info(ctx context.Context) (port.AccountInfo, error) {
 	if err != nil || !registered {
 		return port.AccountInfo{}, err
 	}
+
 	plan, err := s.registry.Plan(ctx)
 	if err != nil {
 		return port.AccountInfo{}, err
 	}
+
 	return port.AccountInfo{Registered: true, Plan: plan}, nil
 }

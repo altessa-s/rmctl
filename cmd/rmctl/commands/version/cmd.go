@@ -53,25 +53,31 @@ func New(env *cliutil.Env) *cobra.Command {
 		},
 	}
 	version.configure()
+
 	return version.Command
 }
 
+// configure sets up the flags of the command.
 func (c *command) configure() {
 	c.Flags().BoolP("full", "f", false, "Display full version information")
 	c.Flags().StringP("output", "o", "text", "Output format: text (default), json")
 	c.RunE = c.run
 }
 
+// run prints the version.
 func (c *command) run(cmd *cobra.Command, _ []string) error {
 	full, _ := cmd.Flags().GetBool("full") //nolint:errcheck // the flag exists
+
 	r := result(full, c.env.Streams.Renders)
 	if !cmd.Flags().Changed("output") {
 		return c.env.Emit(cmd, r)
 	}
+
 	output, _ := cmd.Flags().GetString("output")                    //nolint:errcheck // the flag exists
 	if asJSON, _ := cmd.Flags().GetBool(cliutil.FlagJSON); asJSON { //nolint:errcheck // the flag is persistent on the root
 		output = "json"
 	}
+
 	switch output {
 	case "json":
 		return out.JSONRenderer{}.Render(cmd.OutOrStdout(), r, out.Style{})
@@ -93,6 +99,7 @@ func result(full, renders bool) out.Result {
 			Doc: out.Doc{out.Body{Text: appinfo.Version}},
 		}
 	}
+
 	v := fullView{
 		Version:   appinfo.Version,
 		BuildTime: appinfo.BuildTime,
@@ -101,6 +108,7 @@ func result(full, renders bool) out.Result {
 		Platform:  appinfo.BuildPlatform(),
 		Render:    renders,
 	}
+
 	return out.Result{JSON: v, Doc: out.Doc{out.Record{Fields: []out.Field{
 		{Key: "version", Value: out.Text(v.Version)},
 		{Key: "build_time", Value: out.Text(v.BuildTime)},
@@ -116,6 +124,7 @@ func yesNo(on bool) string {
 	if on {
 		return "yes"
 	}
+
 	return "no"
 }
 

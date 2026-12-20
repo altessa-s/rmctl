@@ -43,19 +43,25 @@ func (Watcher) Watch(ctx context.Context, dir string, skip func(string) bool, re
 	if err != nil {
 		return fmt.Errorf("watch %s: %w", dir, err)
 	}
+
 	if !info.IsDir() {
 		return fmt.Errorf("watch %s: not a directory", dir)
 	}
+
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		return fmt.Errorf("watch %s: %w", dir, err)
 	}
+
 	defer func() { _ = w.Close() }()
+
 	t := tree{w: w, dir: dir, skip: skip, budget: handleBudget(), used: new(int)}
 	if err = t.add(dir); err != nil {
 		return err
 	}
+
 	ready()
+
 	return t.serve(ctx, w.Events, w.Errors, changed)
 }
 
@@ -70,18 +76,22 @@ func (t tree) serve(ctx context.Context, events <-chan fsnotify.Event, errs <-ch
 			if !ok {
 				return fmt.Errorf("watch %s: %w", t.dir, fs.ErrClosed)
 			}
+
 			if errors.Is(err, fsnotify.ErrEventOverflow) {
 				return fmt.Errorf("watch %s: %w", t.dir, ErrLost)
 			}
+
 			return fmt.Errorf("watch %s: %w", t.dir, err)
 		case ev, ok := <-events:
 			if !ok {
 				return fmt.Errorf("watch %s: %w", t.dir, fs.ErrClosed)
 			}
+
 			rel, skipped := t.rel(ev.Name)
 			if skipped || rel == "" {
 				continue
 			}
+
 			if ev.Has(fsnotify.Create) {
 				if info, serr := os.Lstat(ev.Name); serr == nil && info.IsDir() {
 					if err := t.add(ev.Name); err != nil {
@@ -92,6 +102,7 @@ func (t tree) serve(ctx context.Context, events <-chan fsnotify.Event, errs <-ch
 					return err
 				}
 			}
+
 			changed()
 		}
 	}
@@ -114,9 +125,11 @@ func (t tree) spend() error {
 	if t.budget <= 0 {
 		return nil
 	}
+
 	if *t.used++; *t.used > t.budget {
 		return fmt.Errorf("watch %s: %w (more than %d)", t.dir, ErrTooMany, t.budget)
 	}
+
 	return nil
 }
 
@@ -130,15 +143,18 @@ func (t tree) rel(name string) (string, bool) {
 	if err != nil || rel == "." {
 		return "", false
 	}
+
 	rel = filepath.ToSlash(rel)
 	if t.skip == nil {
 		return rel, false
 	}
+
 	for i := range len(rel) {
 		if rel[i] == '/' && t.skip(rel[:i]) {
 			return rel, true
 		}
 	}
+
 	return rel, t.skip(rel)
 }
 
@@ -154,15 +170,19 @@ func (t tree) add(root string) error {
 		case !d.IsDir():
 			return t.spend()
 		}
+
 		if _, skipped := t.rel(p); skipped {
 			return filepath.SkipDir
 		}
+
 		if err = t.spend(); err != nil {
 			return err
 		}
+
 		if err = t.w.Add(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return fmt.Errorf("watch %s: %w", p, err)
 		}
+
 		return nil
 	})
 }

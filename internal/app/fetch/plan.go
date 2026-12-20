@@ -31,12 +31,15 @@ type MirrorPlan struct {
 func Plan(tree *domain.Tree, top domain.ItemID, dir string) MirrorPlan {
 	p := MirrorPlan{Dirs: []string{dir}}
 	seen := map[domain.ItemID]bool{top: true}
+
 	var walk func(folder domain.ItemID, local string)
+
 	walk = func(folder domain.ItemID, local string) {
 		children := tree.Children(folder, false)
 		names := make([]string, len(children))
 		exts := make([]string, len(children))
 		count := map[string]int{}
+
 		for i, it := range children {
 			if it.Kind.IsFolder() {
 				names[i] = SafeName(it.Name)
@@ -44,44 +47,56 @@ func Plan(tree *domain.Tree, top domain.ItemID, dir string) MirrorPlan {
 				exts[i] = f.Extension()
 				names[i] = FileName(it.Name, exts[i])
 			}
+
 			count[NameKey(names[i])]++
 		}
+
 		for i, it := range children {
 			if seen[it.ID] {
 				continue
 			}
+
 			seen[it.ID] = true
+
 			name := names[i]
 			if name == "" {
 				p.Skipped++
 				continue
 			}
+
 			if count[NameKey(name)] > 1 {
 				name = AvailableName(name, it.ID, exts[i], func(key string) bool { return count[key] > 0 })
 				count[NameKey(name)]++
 			}
+
 			path := filepath.Join(local, name)
 			if it.Kind.IsFolder() {
 				p.Dirs = append(p.Dirs, path)
 				walk(it.ID, path)
+
 				continue
 			}
+
 			f, _ := it.Original()
 			p.Files = append(p.Files, PlannedFile{File: f, Item: it.ID, Path: path})
 		}
 	}
 	walk(top, dir)
+
 	return p
 }
 
 // planDocument is the plan of one document mirrored into dir.
 func planDocument(it domain.Item, dir string) MirrorPlan {
 	p := MirrorPlan{Dirs: []string{dir}}
+
 	f, ok := it.Original()
 	if !ok {
 		p.Skipped = 1
 		return p
 	}
+
 	p.Files = []PlannedFile{{File: f, Item: it.ID, Path: filepath.Join(dir, FileName(it.Name, f.Extension()))}}
+
 	return p
 }

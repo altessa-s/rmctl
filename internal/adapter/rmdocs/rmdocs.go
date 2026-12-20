@@ -39,6 +39,7 @@ func New() Archives {
 	limits := rmdoc.DefaultLimits()
 	limits.MaximumEntrySize = uint64(maxEntrySize)
 	limits.MaximumTotalSize = uint64(maxTotalSize)
+
 	return Archives{limits: limits}
 }
 
@@ -57,11 +58,13 @@ func (Archives) WriteArchive(path string, files []port.ArchiveSource) error {
 		return err
 	}
 	defer func() { _ = w.Close() }()
+
 	for _, f := range files {
 		if err := w.AddFile(f.Name, f.Path); err != nil {
 			return fmt.Errorf("%s: %w", f.Name, err)
 		}
 	}
+
 	return w.Finish()
 }
 
@@ -69,30 +72,38 @@ func (Archives) WriteArchive(path string, files []port.ArchiveSource) error {
 // it must stay unchanged until the archive is closed.
 func (a Archives) OpenArchive(path string) (port.Archive, error) {
 	limits := a.limits
+
 	r, err := rmdoc.OpenReaderFile(path, &limits)
 	if err != nil {
 		return nil, err
 	}
+
 	return &archive{r: r}, nil
 }
 
+// archive is an open archive.
 type archive struct {
 	r *rmdoc.Reader
 }
 
+// entryOf converts an archive entry into a domain entry.
 func entryOf(e rmdoc.Entry) domain.ArchiveEntry {
 	return domain.ArchiveEntry{Name: e.Name, Size: int64(e.UncompressedSize), DocumentID: domain.ItemID(e.DocumentID())}
 }
 
+// Entries returns the entries of the archive.
 func (a *archive) Entries() []domain.ArchiveEntry {
 	entries := a.r.Entries()
+
 	out := make([]domain.ArchiveEntry, len(entries))
 	for i, e := range entries {
 		out[i] = entryOf(e)
 	}
+
 	return out
 }
 
+// Read calls body for each entry that keep accepts, with the entry's contents.
 func (a *archive) Read(keep func(domain.ArchiveEntry) bool, body func(domain.ArchiveEntry, []byte) error) error {
 	return a.r.ForEach(
 		func(e rmdoc.Entry) bool { return keep == nil || keep(entryOf(e)) },
@@ -100,4 +111,5 @@ func (a *archive) Read(keep func(domain.ArchiveEntry) bool, body func(domain.Arc
 	)
 }
 
+// Close closes the archive.
 func (a *archive) Close() error { return a.r.Close() }

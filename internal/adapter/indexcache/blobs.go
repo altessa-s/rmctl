@@ -51,16 +51,20 @@ func (OfflineBlobs) Missing(context.Context, []string) ([]string, error) {
 	return nil, offline("the list of blobs")
 }
 
+// offline returns the error for a blob name that the offline cache does not hold.
 func offline(name string) error {
 	return &offlineError{name: name}
 }
 
+// offlineError says a blob is not in the cache while offline.
 type offlineError struct{ name string }
 
+// Error returns the message of the error.
 func (e *offlineError) Error() string {
 	return e.name + " is not in the cache: " + port.ErrOffline.Error()
 }
 
+// Unwrap returns port.ErrOffline.
 func (e *offlineError) Unwrap() error { return port.ErrOffline }
 
 // BlobFiles are the blobs of the cache, whole or streamed; blobcache's
@@ -91,9 +95,11 @@ func NewBlobs(blobs port.BlobStore, cache BlobFiles, log *slog.Logger) *Blobs {
 	if blobs == nil || cache == nil {
 		panic("indexcache: a blob store and a cache are required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Blobs{BlobStore: blobs, cache: cache, log: log}
 }
 
@@ -103,6 +109,7 @@ func (b *Blobs) matchesSize(f domain.File, size int64) bool {
 		b.log.Debug("cached blob size mismatch", "hash", f.Hash, "cached", size, "expected", f.Size)
 		return false
 	}
+
 	return true
 }
 
@@ -111,6 +118,7 @@ func (b *Blobs) Read(ctx context.Context, f domain.File) ([]byte, error) {
 	if data, ok := b.cache.Get(f.Hash); ok && b.matchesSize(f, int64(len(data))) {
 		return data, nil
 	}
+
 	return b.BlobStore.Read(ctx, f)
 }
 
@@ -125,26 +133,34 @@ func (b *Blobs) Download(ctx context.Context, f domain.File, w io.Writer, progre
 		_ = r.Close()
 		ok = false
 	}
+
 	if !ok {
 		return b.BlobStore.Download(ctx, f, w, progress)
 	}
+
 	defer func() { _ = r.Close() }()
+
 	var done int64
+
 	buf := make([]byte, copyBuffer)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+
 		n, rerr := r.Read(buf)
 		if n > 0 {
 			if _, err := w.Write(buf[:n]); err != nil {
 				return err
 			}
+
 			done += int64(n)
 			if progress != nil {
 				progress(done, size)
 			}
 		}
+
 		switch {
 		case errors.Is(rerr, io.EOF):
 			return nil
@@ -160,5 +176,6 @@ func (b *Blobs) Upload(ctx context.Context, name string, body []byte) (domain.Fi
 	if err == nil {
 		b.cache.Put(f.Hash, body)
 	}
+
 	return f, err
 }

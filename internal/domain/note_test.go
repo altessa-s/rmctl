@@ -14,8 +14,12 @@ import (
 	"github.com/altessa-s/rmctl/internal/domain"
 )
 
+// TestDerivedFileName pins that DerivedFileName swaps the extension of a document name for the
+// given one, adds it to a name without one, and replaces the characters that cannot be in a file
+// name.
 func TestDerivedFileName(t *testing.T) {
 	t.Parallel()
+
 	for name, want := range map[string]string{
 		"Paper.pdf": "Paper.md", "Book.EPUB": "Book.md", "Notes": "Notes.md", ".pdf": ".pdf.md", "a/b: c": "a-b- c.md", "..": "unnamed.md",
 	} {
@@ -25,12 +29,17 @@ func TestDerivedFileName(t *testing.T) {
 	}
 }
 
+// TestPageLink pins that a page link template parses and prints back unchanged, that Target builds
+// the relative, URL-escaped link to a page for names at several folder depths, that bad templates
+// fail with ErrBadPageLink, and that an empty template is the zero link.
 func TestPageLink(t *testing.T) {
 	t.Parallel()
+
 	l, err := domain.ParsePageLink("{root}../pdf/{path}.pdf#page={page}&id={id}&name={name}")
 	if err != nil || l.IsZero() || l.String() != "{root}../pdf/{path}.pdf#page={page}&id={id}&name={name}" {
 		t.Fatalf("%v %v", l, err)
 	}
+
 	for rel, want := range map[string]string{
 		"Paper":           "../pdf/Paper.pdf#page=3&id=d1&name=Paper",
 		"Sub/Deep/<a>":    "../../../pdf/Sub/Deep/%3Ca%3E.pdf#page=3&id=d1&name=%3Ca%3E",
@@ -40,21 +49,28 @@ func TestPageLink(t *testing.T) {
 			t.Errorf("%q: %q, want %q", rel, got, want)
 		}
 	}
+
 	for _, bad := range []string{"{file}.pdf", "{path}.pdf#page={page", "{{page}}x{"} {
 		if _, err := domain.ParsePageLink(bad); !errors.Is(err, domain.ErrBadPageLink) {
 			t.Errorf("%q: %v", bad, err)
 		}
 	}
+
 	if zero, err := domain.ParsePageLink(""); err != nil || !zero.IsZero() {
 		t.Fatal(zero, err)
 	}
 }
 
+// TestNoteTagsAndType pins that NoteTags trims, drops a leading hash, joins words with dashes,
+// removes empties and duplicates and sorts, and that NoteType names the note type of each document
+// kind.
 func TestNoteTagsAndType(t *testing.T) {
 	t.Parallel()
+
 	if got := domain.NoteTags([]string{"to read", " #focus ", "focus", "", "#", "a\tb"}); !slices.Equal(got, []string{"a-b", "focus", "to-read"}) {
 		t.Fatalf("%q", got)
 	}
+
 	for k, want := range map[domain.Kind]string{
 		domain.KindPDF: "pdf", domain.KindAnnotatedPDF: "pdf", domain.KindEPUB: "epub", domain.KindNotebook: "notebook",
 	} {
@@ -64,8 +80,11 @@ func TestNoteTagsAndType(t *testing.T) {
 	}
 }
 
+// TestReadingOrder pins that ReadingOrder sorts highlights by their top-left rectangle and puts
+// highlights without rectangles last, without changing the input slice.
 func TestReadingOrder(t *testing.T) {
 	t.Parallel()
+
 	hs := []domain.Highlight{
 		{ID: "none"},
 		{ID: "low", Rects: []domain.Rect{{X: 1, Y: 50}}},
@@ -73,17 +92,23 @@ func TestReadingOrder(t *testing.T) {
 		{ID: "left", Rects: []domain.Rect{{X: 5, Y: 30}, {X: 2, Y: 10}}},
 	}
 	got := domain.ReadingOrder(hs)
+
 	ids := make([]string, len(got))
 	for i, h := range got {
 		ids[i] = h.ID
 	}
+
 	if !slices.Equal(ids, []string{"left", "right", "low", "none"}) || hs[0].ID != "none" {
 		t.Fatalf("%q", ids)
 	}
 }
 
+// TestNoteMarkdown pins the exact Markdown of a note: front matter with the escaped title, id,
+// type, UTC modified time and counts, a one-line heading, quoted highlights per page with a colour
+// tag, a no-text marker, and only the front matter and title for a note with no pages.
 func TestNoteMarkdown(t *testing.T) {
 	t.Parallel()
+
 	n := domain.Note{
 		Item: domain.Item{ID: "d1", Name: "Line\none \"quoted\"", Kind: domain.KindEPUB, Modified: time.Date(2026, 3, 4, 10, 20, 30, 0, time.FixedZone("x", 3600))},
 		Pages: []domain.Page{{Number: 7, Highlights: []domain.Highlight{
@@ -91,6 +116,7 @@ func TestNoteMarkdown(t *testing.T) {
 			{Text: "   ", HasText: true},
 		}}},
 	}
+
 	want := `---
 title: "Line\none \"quoted\""
 remarkable-id: "d1"
@@ -126,12 +152,17 @@ highlights: 2
 	}
 }
 
+// TestPageMarkdown pins the Markdown of a page for headings, body text and an empty page, the
+// nested bullet, numbered and checkbox lists of a Paper Pro Move page, and lists of one family
+// inside another.
 func TestPageMarkdown(t *testing.T) {
 	t.Parallel()
+
 	p := domain.Page{Paragraphs: []domain.Paragraph{{Text: "Title", Style: domain.StyleHeading}, {Text: "body", Style: domain.StylePlain}}}
 	if got := domain.PageMarkdown(p, "####"); got != "#### Title\n\nbody\n" {
 		t.Fatalf("%q", got)
 	}
+
 	if got := domain.PageMarkdown(domain.Page{}, "#"); got != "" {
 		t.Fatalf("%q", got)
 	}
@@ -153,6 +184,7 @@ func TestPageMarkdown(t *testing.T) {
 		{Text: "Bgfd", Style: domain.StyleCheckboxNested, Level: 2},
 		{Text: "Cgfb", Style: domain.StyleCheckboxDoneNested, Level: 3},
 	}}
+
 	want := "- Fcd\n  - Gbfg\n    - Gvb\n  - old\n" +
 		"1. Fg\n   1. Fff\n      1. V\n      2. W\n   2. X\n      1. Y\n2. Z\n" +
 		"- [ ] Gdg\n  - [ ] Bgfd\n    - [x] Cgfb\n"
@@ -165,6 +197,7 @@ func TestPageMarkdown(t *testing.T) {
 	item := func(text string, style domain.ParagraphStyle, level int) domain.Paragraph {
 		return domain.Paragraph{Text: text, Style: style, Level: level}
 	}
+
 	mixed := []domain.Paragraph{
 		item("a", domain.StyleNumbered, 1),
 		item("sub", domain.StyleBulletNested, 2),
@@ -181,13 +214,16 @@ func TestPageMarkdown(t *testing.T) {
 	for range 8 {
 		mixed = append(mixed, item("x", domain.StyleNumbered, 1))
 	}
+
 	mixed = append(mixed, item("y", domain.StyleNumberedNested, 2))
+
 	want = "1. a\n   - sub\n2. b\n   1. n\n      - c\n   2. d\n" +
 		"- [ ] task\n  - [ ] child\n    - deep\n- e\n  - skip\n" +
 		"1. x\n2. x\n3. x\n4. x\n5. x\n6. x\n7. x\n8. x\n"
 	if got := domain.PageMarkdown(domain.Page{Paragraphs: mixed}, "#"); got != want+"   1. y\n" {
 		t.Fatalf("got\n%s\nwant\n%s", got, want+"   1. y\n")
 	}
+
 	tenth := append(slices.Clone(mixed[11:19]), item("x", domain.StyleNumbered, 1), item("x", domain.StyleNumbered, 1), item("y", domain.StyleNumberedNested, 2))
 	if got := domain.PageMarkdown(domain.Page{Paragraphs: tenth}, "#"); !strings.HasSuffix(got, "9. x\n10. x\n    1. y\n") {
 		t.Fatalf("the item under the tenth: %q", got)
@@ -243,6 +279,7 @@ func TestPageMarkdown(t *testing.T) {
 			t.Errorf("%s: got\n%s\nwant\n%s", c.name, got, c.want)
 		}
 	}
+
 	if got := domain.HighlightText(domain.Highlight{Text: "x"}); got != domain.NoText {
 		t.Fatal(got)
 	}

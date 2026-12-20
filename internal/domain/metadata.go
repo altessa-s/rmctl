@@ -31,16 +31,20 @@ func ParseMetadata(data []byte) (Metadata, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return Metadata{}, MalformedFile("metadata", err.Error())
 	}
+
 	if raw == nil {
 		return Metadata{}, MalformedFile("metadata", "not an object")
 	}
+
 	m := Metadata{raw: raw}
 	if _, ok := m.str("visibleName"); !ok {
 		return Metadata{}, MalformedFile("metadata", "visibleName is missing")
 	}
+
 	if _, ok := m.str("type"); !ok {
 		return Metadata{}, MalformedFile("metadata", "type is missing")
 	}
+
 	return m, nil
 }
 
@@ -57,6 +61,7 @@ func NewFolderMetadata(name string, parent ItemID, now time.Time) Metadata {
 	m.set("type", TypeCollection)
 	m.set("version", 1)
 	m.set("visibleName", name)
+
 	return m
 }
 
@@ -69,6 +74,7 @@ func NewDocumentMetadata(name string, parent ItemID, now time.Time) Metadata {
 	m.set("lastOpenedPage", -1)
 	m.set("new", true)
 	m.set("source", "")
+
 	return m
 }
 
@@ -80,6 +86,7 @@ func (m Metadata) Bytes() []byte {
 		// Every value was decoded or encoded by this package.
 		panic("domain: metadata does not encode: " + err.Error())
 	}
+
 	return out
 }
 
@@ -95,6 +102,7 @@ func (m Metadata) ParentID() ItemID {
 	if ItemID(p) == TrashID {
 		return RootID
 	}
+
 	return ItemID(p)
 }
 
@@ -118,6 +126,7 @@ func (m Metadata) Created() time.Time { return m.time("createdTime") }
 func (m Metadata) Renamed(name string, now time.Time) Metadata {
 	out := m.clone()
 	out.set("visibleName", name)
+
 	return out.edited(now)
 }
 
@@ -125,6 +134,7 @@ func (m Metadata) Renamed(name string, now time.Time) Metadata {
 func (m Metadata) Moved(parent ItemID, now time.Time) Metadata {
 	out := m.clone()
 	out.set("parent", string(parent))
+
 	return out.edited(now)
 }
 
@@ -133,6 +143,7 @@ func (m Metadata) Moved(parent ItemID, now time.Time) Metadata {
 func (m Metadata) MovedToTrash(now time.Time) Metadata {
 	out := m.clone()
 	out.set("parent", string(TrashID))
+
 	return out.edited(now)
 }
 
@@ -141,6 +152,7 @@ func (m Metadata) Restored(parent ItemID, now time.Time) Metadata {
 	out := m.clone()
 	out.set("parent", string(parent))
 	out.set("deleted", false)
+
 	return out.edited(now)
 }
 
@@ -151,9 +163,11 @@ func (m Metadata) Restored(parent ItemID, now time.Time) Metadata {
 func (m Metadata) ImportedUnder(parent ItemID) Metadata {
 	out := m.clone()
 	out.set("parent", string(parent))
+
 	if out.boolean("deleted") {
 		out.set("deleted", false)
 	}
+
 	return out
 }
 
@@ -163,8 +177,10 @@ func (m Metadata) WithPinned(on bool, now time.Time) Metadata {
 	if _, ok := m.raw["pinned"]; ok && m.Pinned() == on {
 		return m
 	}
+
 	out := m.clone()
 	out.set("pinned", on)
+
 	return out.edited(now)
 }
 
@@ -177,10 +193,13 @@ func (m Metadata) Rewritten(pages int, now time.Time) Metadata {
 	if v, ok := out.integer("version"); ok {
 		out.set("version", v+1)
 	}
+
 	if p, ok := out.integer("lastOpenedPage"); ok && p > int64(pages)-1 {
 		out.set("lastOpenedPage", int64(pages)-1)
 	}
+
 	out.set("lastModified", stamp(now))
+
 	return out
 }
 
@@ -190,6 +209,7 @@ func (m Metadata) Rewritten(pages int, now time.Time) Metadata {
 func (m Metadata) OpenedAt(page int) Metadata {
 	out := m.clone()
 	out.set("lastOpenedPage", page)
+
 	return out
 }
 
@@ -204,58 +224,74 @@ func (m Metadata) edited(now time.Time) Metadata {
 	if v, ok := m.integer("version"); ok {
 		m.set("version", v+1)
 	}
+
 	if _, ok := m.raw["metadatamodified"]; ok {
 		m.set("metadatamodified", true)
 	}
+
 	m.set("lastModified", stamp(now))
+
 	return m
 }
 
+// clone returns a copy of the metadata.
 func (m Metadata) clone() Metadata { return Metadata{raw: maps.Clone(m.raw)} }
 
+// set stores value under key.
 func (m Metadata) set(key string, value any) {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		panic("domain: metadata value does not encode: " + err.Error())
 	}
+
 	m.raw[key] = encoded
 }
 
+// str returns the string stored under key.
 func (m Metadata) str(key string) (string, bool) {
 	v, ok := m.raw[key]
 	if !ok || v.Kind() != '"' {
 		return "", false
 	}
+
 	var s string
 	if json.Unmarshal(v, &s) != nil {
 		return "", false
 	}
+
 	return s, true
 }
 
+// boolean returns the boolean stored under key, false when it is missing.
 func (m Metadata) boolean(key string) bool {
 	v, ok := m.raw[key]
 	return ok && v.Kind() == 't'
 }
 
+// integer returns the integer stored under key.
 func (m Metadata) integer(key string) (int64, bool) {
 	v, ok := m.raw[key]
 	if !ok || v.Kind() != '0' {
 		return 0, false
 	}
+
 	n, err := strconv.ParseInt(string(v), 10, 64)
+
 	return n, err == nil
 }
 
+// time returns the time stored under key, the zero time when it is missing.
 func (m Metadata) time(key string) time.Time {
 	s, ok := m.str(key)
 	if !ok {
 		return time.Time{}
 	}
+
 	ms, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
 		return time.Time{}
 	}
+
 	return time.UnixMilli(ms).UTC()
 }
 

@@ -63,11 +63,13 @@ type AmbiguousError struct {
 	Candidates []Item
 }
 
+// Error returns the message of the error.
 func (e *AmbiguousError) Error() string {
 	ids := make([]string, 0, len(e.Candidates))
 	for _, c := range e.Candidates {
 		ids = append(ids, string(c.ID))
 	}
+
 	return fmt.Sprintf("%q is ambiguous: %s", e.Query, strings.Join(ids, ", "))
 }
 
@@ -78,10 +80,12 @@ type MalformedFileError struct {
 	Cause  error
 }
 
+// Error returns the message of the error.
 func (e *MalformedFileError) Error() string {
 	return fmt.Sprintf("malformed %s: %s", e.File, e.Reason)
 }
 
+// Unwrap returns the cause.
 func (e *MalformedFileError) Unwrap() error { return e.Cause }
 
 // MalformedFile builds a [MalformedFileError].

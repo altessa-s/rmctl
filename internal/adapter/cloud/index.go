@@ -27,12 +27,15 @@ func (c *Cloud) Pointer(ctx context.Context) (hash string, generation int64, err
 	if errors.Is(err, rmcloud.ErrNoRootYet) {
 		return "", 0, nil
 	}
+
 	if err != nil {
 		return "", 0, mapErr(err)
 	}
+
 	if root.Hash == "" && root.Generation != 0 {
 		return "", 0, emptyRootError(root.Generation)
 	}
+
 	return root.Hash, root.Generation, nil
 }
 
@@ -43,6 +46,7 @@ func (c *Cloud) RootIndex(ctx context.Context, hash string) (raw []byte, records
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return raw, recordsOf(index), nil
 }
 
@@ -52,6 +56,7 @@ func (c *Cloud) Index(ctx context.Context, rec domain.Record) (raw []byte, files
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return raw, filesOf(index), nil
 }
 
@@ -61,6 +66,7 @@ func (c *Cloud) DecodeRoot(raw []byte, hash string) ([]domain.Record, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	return recordsOf(index), nil
 }
 
@@ -70,6 +76,7 @@ func (c *Cloud) DecodeFiles(raw []byte, hash string) ([]domain.File, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	return filesOf(index), nil
 }
 
@@ -82,28 +89,35 @@ func (c *Cloud) index(ctx context.Context, hash, name string) ([]byte, rmcloud.I
 		index, ierr := c.client.Index(ctx, hash, name)
 		return nil, index, mapErr(ierr)
 	}
+
 	if err != nil {
 		return nil, rmcloud.Index{}, mapErr(err)
 	}
+
 	index, err := rmcloud.DecodeIndex(raw, hash)
 	if err != nil {
 		return nil, rmcloud.Index{}, mapErr(err)
 	}
+
 	return raw, index, nil
 }
 
+// recordsOf converts the entries of index into records.
 func recordsOf(index rmcloud.Index) []domain.Record {
 	records := make([]domain.Record, 0, len(index.Entries))
 	for _, e := range index.Entries {
 		records = append(records, domain.Record{ID: domain.ItemID(e.DocumentID), Hash: e.Hash, Subfiles: e.Subfiles, Size: e.Size})
 	}
+
 	return records
 }
 
+// filesOf converts the files of index into domain files.
 func filesOf(index rmcloud.Index) []domain.File {
 	files := make([]domain.File, 0, len(index.Entries))
 	for _, e := range index.Entries {
 		files = append(files, domain.File{Name: e.DocumentID, Hash: e.Hash, Size: e.Size})
 	}
+
 	return files
 }

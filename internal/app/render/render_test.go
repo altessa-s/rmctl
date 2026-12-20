@@ -18,6 +18,7 @@ import (
 	"github.com/altessa-s/rmctl/internal/porttest"
 )
 
+// errBoom is the error the test doubles return when a test makes them fail.
 var errBoom = errors.New("boom")
 
 // fixture is a render service over a small library and its doubles.
@@ -29,8 +30,11 @@ type fixture struct {
 	renderer *porttest.Renderer
 }
 
+// setup builds the render fixture: a library with a folder, a PDF, a notebook and a trashed
+// document, in-memory files and archiver, and a recording renderer.
 func setup(t *testing.T) fixture {
 	t.Helper()
+
 	c := porttest.NewCloud()
 	c.Add(
 		porttest.Doc{ID: "f1aaaaaa", Name: "Books", Folder: true},
@@ -38,9 +42,11 @@ func setup(t *testing.T) fixture {
 		porttest.Doc{ID: "d4aaaaaa", Name: "Notes", Parent: "f1aaaaaa", Pages: [][]byte{[]byte("one"), []byte("two")}},
 		porttest.Doc{ID: "d5aaaaaa", Name: "Old", Parent: "f1aaaaaa", Trashed: true},
 	)
+
 	files := porttest.NewMemFiles()
 	archiver := porttest.NewArchiver(files)
 	r := &porttest.Renderer{}
+
 	return fixture{
 		s:     render.New(library.New(c, c, c), c, files, archiver, archiver, r),
 		cloud: c, files: files, archiver: archiver, renderer: r,
@@ -51,30 +57,39 @@ func setup(t *testing.T) fixture {
 // the archive it drew.
 func (f fixture) written(t *testing.T, path string) (string, []string) {
 	t.Helper()
+
 	data, ok := f.files.File(path)
 	if !ok {
 		t.Fatalf("%s was not written: %v", path, f.files.Paths())
 	}
+
 	head, archive, _ := strings.Cut(string(data), "\n")
 	f.files.Write("drawn.rmdoc", []byte(archive))
+
 	arc, err := f.archiver.OpenArchive("drawn.rmdoc")
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var names []string
 	for _, e := range arc.Entries() {
 		names = append(names, e.Name)
 	}
+
 	return head, names
 }
 
+// TestRenderPDF pins that Render of a notebook writes Notes-rendered.pdf with the document's three
+// pages, packs its files for the renderer and leaves no staging directory behind.
 func TestRenderPDF(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
+
 	report, err := f.s.Render(t.Context(), "/Books/Notes", "", port.RenderOptions{})
 	if err != nil || report != (port.RenderReport{Path: "Notes-rendered.pdf", Pages: 3}) {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	head, names := f.written(t, "Notes-rendered.pdf")
 	if head != "PDF d4aaaaaa fresh a4" || strings.Join(names, " ") != "d4aaaaaa.metadata d4aaaaaa.content d4aaaaaa/p1.rm d4aaaaaa/p2.rm" {
 		t.Fatalf("%q %v", head, names)
@@ -89,36 +104,47 @@ func TestRenderPDF(t *testing.T) {
 	f.files.MkdirAll("out")
 	f.renderer.Report = port.RenderReport{SkippedBlocks: 2, RefusedPages: 1, LinksDropped: 4}
 	report, err = f.s.Render(t.Context(), "d5", "out", port.RenderOptions{Mode: port.PDFRecomposed, Paper: port.PaperTablet})
+
 	want := port.RenderReport{Path: "out/Old-rendered.pdf", Pages: 3, SkippedBlocks: 2, RefusedPages: 1, LinksDropped: 4}
 	if err != nil || report != want {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	if head, _ = f.written(t, report.Path); head != "PDF d5aaaaaa recomposed tablet" {
 		t.Fatal(head)
 	}
 }
 
+// TestRenderPNG pins that Render of one page writes a PNG named after the page, and that scale and
+// an explicit output name are passed to the renderer.
 func TestRenderPNG(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
+
 	report, err := f.s.Render(t.Context(), "d1", "", port.RenderOptions{Page: 2, Paper: port.PaperLetter})
 	if err != nil || report != (port.RenderReport{Path: "Paper-p2.png", Pages: 1}) {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	head, names := f.written(t, "Paper-p2.png")
 	if head != "PNG d1aaaaaa p2 x1 letter" || len(names) != 4 {
 		t.Fatalf("%q %v", head, names)
 	}
+
 	if report, err = f.s.Render(t.Context(), "d1", "page.png", port.RenderOptions{Page: 1, Scale: 0.25}); err != nil || report.Path != "page.png" {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	if head, _ = f.written(t, "page.png"); head != "PNG d1aaaaaa p1 x0.25 a4" {
 		t.Fatal(head)
 	}
 }
 
+// TestRenderImages pins the output name and renderer arguments for JPEG, SVG, no-template and PDF
+// grain options.
 func TestRenderImages(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		opts       port.RenderOptions
 		path, head string
@@ -131,18 +157,23 @@ func TestRenderImages(t *testing.T) {
 		{port.RenderOptions{Grain: port.PDFGrainGroup}, "Paper-rendered.pdf", "PDF d1aaaaaa fresh a4 grain-group"},
 	} {
 		f := setup(t)
+
 		report, err := f.s.Render(t.Context(), "d1", "", c.opts)
 		if err != nil || report.Path != c.path {
 			t.Fatalf("%+v: %+v %v", c.opts, report, err)
 		}
+
 		if head, _ := f.written(t, c.path); head != c.head {
 			t.Fatalf("%+v: %q", c.opts, head)
 		}
 	}
 }
 
+// TestRenderRefuses pins that Render refuses a folder, a missing path, a page beyond the document
+// and invalid options with the expected errors and writes no file.
 func TestRenderRefuses(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		name  string
 		query string
@@ -158,29 +189,38 @@ func TestRenderRefuses(t *testing.T) {
 		if _, err := f.s.Render(t.Context(), c.query, "", c.opts); !errors.Is(err, c.want) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
+
 		if paths := f.files.Paths(); len(paths) != 0 {
 			t.Fatalf("%s: wrote %v", c.name, paths)
 		}
 	}
 }
 
+// TestRenderUnavailableDownloadsNothing pins that when the renderer is unavailable both Render and
+// RenderFile return ErrRenderUnsupported before any cloud call.
 func TestRenderUnavailableDownloadsNothing(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
+
 	f.renderer.Unavailable = true
 	if _, err := f.s.Render(t.Context(), "d4", "", port.RenderOptions{}); !errors.Is(err, domain.ErrRenderUnsupported) {
 		t.Fatal(err)
 	}
+
 	if n := f.cloud.Count("Download") + f.cloud.Count("Root"); n != 0 {
 		t.Fatalf("%d calls to the cloud", n)
 	}
+
 	if _, err := f.s.RenderFile(t.Context(), "x.rmdoc", "", port.RenderOptions{}); !errors.Is(err, domain.ErrRenderUnsupported) {
 		t.Fatal(err)
 	}
 }
 
+// TestRenderFailures pins that a failure in the cloud, file system, archiver or renderer at each
+// step of Render is returned to the caller.
 func TestRenderFailures(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		name string
 		set  func(fixture)
@@ -201,9 +241,11 @@ func TestRenderFailures(t *testing.T) {
 	} {
 		f := setup(t)
 		c.set(f)
+
 		if _, err := f.s.Render(t.Context(), "d4", "out.pdf", port.RenderOptions{}); !errors.Is(err, errBoom) {
 			t.Fatalf("%s: %v", c.name, err)
 		}
+
 		if _, ok := f.files.File("out.pdf"); ok {
 			t.Fatalf("%s: out.pdf was written", c.name)
 		}
@@ -212,6 +254,7 @@ func TestRenderFailures(t *testing.T) {
 	f := setup(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+
 	if _, err := f.s.Render(ctx, "d4", "out.pdf", port.RenderOptions{}); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
@@ -221,95 +264,126 @@ func TestRenderFailures(t *testing.T) {
 // for a .metadata that does not decode, into a local archive at path.
 func archive(t *testing.T, f fixture, path string, docs map[domain.ItemID]string) {
 	t.Helper()
+
 	var files []domain.ArchiveFile
+
 	for id, name := range docs {
 		meta := domain.NewDocumentMetadata(name, "", porttest.Epoch)
 		if folder, ok := strings.CutPrefix(name, "+"); ok {
 			meta = domain.NewFolderMetadata(folder, "", porttest.Epoch)
 		}
+
 		data := meta.Bytes()
 		if name == "!" {
 			data = []byte("{not json")
 		}
+
 		files = append(files,
 			domain.ArchiveFile{Name: string(id) + ".metadata", Data: data},
 			domain.ArchiveFile{Name: string(id) + "/p1.rm", Data: []byte("page")})
 	}
+
 	data, err := f.archiver.Pack(files)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	f.files.Write(path, data)
 }
 
+// TestRenderFile pins that RenderFile draws the one document of a local archive, ignoring folders
+// and unnamed entries, makes no cloud call, refuses an archive of several documents, and picks one
+// by identifier or prefix with Document.
 func TestRenderFile(t *testing.T) {
 	t.Parallel()
 	f := setup(t)
 	archive(t, f, "one.rmdoc", map[domain.ItemID]string{"a1": "Meeting", "f1": "+Folder", "bad": "!"})
+
 	report, err := f.s.RenderFile(t.Context(), "one.rmdoc", "", port.RenderOptions{})
 	if err != nil || report.Path != "Meeting-rendered.pdf" || report.Pages != 3 {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	if head, _ := f.written(t, report.Path); head != "PDF a1 fresh a4" {
 		t.Fatal(head)
 	}
+
 	if n := f.cloud.Count("Root") + f.cloud.Count("Download"); n != 0 {
 		t.Fatalf("%d calls to the cloud", n)
 	}
 	// Several documents: one is named by its identifier or a prefix.
 	archive(t, f, "many.rmdoc", map[domain.ItemID]string{"a1x": "One", "a2x": "Two", "b1x": "Three"})
+
 	if _, err = f.s.RenderFile(t.Context(), "many.rmdoc", "", port.RenderOptions{}); !errors.Is(err, render.ErrSeveralDocuments) ||
 		!strings.Contains(err.Error(), "a1x") {
 		t.Fatal(err)
 	}
+
 	report, err = f.s.RenderFile(t.Context(), "many.rmdoc", "p.png", port.RenderOptions{Document: "b", Page: 1})
 	if err != nil || report.Path != "p.png" {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	if head, _ := f.written(t, "p.png"); head != "PNG b1x p1 x1 a4" {
 		t.Fatal(head)
 	}
+
 	if _, err = f.s.RenderFile(t.Context(), "many.rmdoc", "", port.RenderOptions{Document: "a2x"}); err != nil {
 		t.Fatal(err)
 	}
+
 	var ambiguous *domain.AmbiguousError
 	if _, err = f.s.RenderFile(t.Context(), "many.rmdoc", "", port.RenderOptions{Document: "a"}); !errors.As(err, &ambiguous) {
 		t.Fatal(err)
 	}
+
 	if _, err = f.s.RenderFile(t.Context(), "many.rmdoc", "", port.RenderOptions{Document: "z"}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal(err)
 	}
 }
 
+// TestRenderFileRefuses pins that RenderFile refuses a missing archive, an archive holding only a
+// folder and an unknown mode.
 func TestRenderFileRefuses(t *testing.T) {
 	t.Parallel()
+
 	f := setup(t)
 	if _, err := f.s.RenderFile(t.Context(), "none.rmdoc", "", port.RenderOptions{}); err == nil || !strings.HasPrefix(err.Error(), "none.rmdoc: ") {
 		t.Fatal(err)
 	}
+
 	archive(t, f, "folder.rmdoc", map[domain.ItemID]string{"f1": "+Folder"})
+
 	if _, err := f.s.RenderFile(t.Context(), "folder.rmdoc", "", port.RenderOptions{}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatal(err)
 	}
+
 	if _, err := f.s.RenderFile(t.Context(), "folder.rmdoc", "", port.RenderOptions{Mode: "odd"}); !errors.Is(err, render.ErrBadOptions) {
 		t.Fatal(err)
 	}
+
 	archive(t, f, "one.rmdoc", map[domain.ItemID]string{"a1": "Meeting"})
+
 	for _, method := range []string{"Stat", "Open"} {
 		f.files.Fail[method] = errBoom
 		if _, err := f.s.RenderFile(t.Context(), "one.rmdoc", "out", port.RenderOptions{}); !errors.Is(err, errBoom) {
 			t.Fatalf("%s: %v", method, err)
 		}
+
 		delete(f.files.Fail, method)
 	}
+
 	f.archiver.Fail["Read"] = errBoom
 	if _, err := f.s.RenderFile(t.Context(), "one.rmdoc", "", port.RenderOptions{}); !errors.Is(err, errBoom) {
 		t.Fatal(err)
 	}
 }
 
+// TestNormalized pins the defaults filled in for each combination of render options, such as PDF
+// mode and A4 paper, or PNG when a page is set.
 func TestNormalized(t *testing.T) {
 	t.Parallel()
+
 	for _, c := range []struct {
 		in, want port.RenderOptions
 	}{
@@ -345,10 +419,12 @@ func TestNormalized(t *testing.T) {
 		if c.want.Unreadable == "" {
 			c.want.Unreadable = port.UnreadablePlaceholder
 		}
+
 		if got, err := render.Normalized(c.in); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v: %+v %v", c.in, got, err)
 		}
 	}
+
 	for _, bad := range []port.RenderOptions{
 		{Page: -1},
 		{Paper: "a3"},
@@ -381,9 +457,13 @@ func TestNormalized(t *testing.T) {
 	}
 }
 
+// TestFileName pins the output name for each format and page, stripping the document extension and
+// replacing path separators.
 func TestFileName(t *testing.T) {
 	t.Parallel()
+
 	pdf, png := port.RenderOptions{}, port.RenderOptions{Page: 12}
+
 	jpg, svg := port.RenderOptions{Page: 2, Format: port.FormatJPEG}, port.RenderOptions{Page: 3, Format: port.FormatSVG}
 	for _, c := range []struct {
 		name string
@@ -406,13 +486,17 @@ func TestFileName(t *testing.T) {
 	}
 }
 
+// TestNewPanicsWithoutADependency pins that render.New panics when any one of its six dependencies
+// is nil.
 func TestNewPanicsWithoutADependency(t *testing.T) {
 	t.Parallel()
+
 	c := porttest.NewCloud()
 	files := porttest.NewMemFiles()
 	a := porttest.NewArchiver(files)
 	lib := library.New(c, c, c)
 	r := &porttest.Renderer{}
+
 	for i, build := range []func(){
 		func() { render.New(nil, c, files, a, a, r) },
 		func() { render.New(lib, nil, files, a, a, r) },
@@ -427,6 +511,7 @@ func TestNewPanicsWithoutADependency(t *testing.T) {
 					t.Errorf("%d: no panic", i)
 				}
 			}()
+
 			build()
 		}()
 	}

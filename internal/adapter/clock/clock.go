@@ -25,6 +25,7 @@ func New(c clock.Clock) System {
 	if c == nil {
 		panic("clock: a clock is required")
 	}
+
 	return System{clock: c}
 }
 

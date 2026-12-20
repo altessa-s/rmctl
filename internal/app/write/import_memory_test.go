@@ -24,26 +24,36 @@ import (
 // what an import allocates is its own.
 type bigArchive struct{ files []domain.ArchiveFile }
 
+// OpenArchive returns the receiver itself as the opened archive, whatever the path.
 func (b bigArchive) OpenArchive(string) (port.Archive, error) { return b, nil }
-func (bigArchive) Close() error                               { return nil }
 
+// Close does nothing and always succeeds.
+func (bigArchive) Close() error { return nil }
+
+// Entries lists the archive files as entries of one document called big, with the size of each
+// buffer.
 func (b bigArchive) Entries() []domain.ArchiveEntry {
 	out := make([]domain.ArchiveEntry, len(b.files))
 	for i, f := range b.files {
 		out[i] = domain.ArchiveEntry{Name: f.Name, Size: int64(len(f.Data)), DocumentID: "big"}
 	}
+
 	return out
 }
 
+// Read calls body with the entries accepted by keep (all when keep is nil) and the in-memory data
+// of each, stopping at the first error body returns.
 func (b bigArchive) Read(keep func(domain.ArchiveEntry) bool, body func(domain.ArchiveEntry, []byte) error) error {
 	for i, e := range b.Entries() {
 		if keep != nil && !keep(e) {
 			continue
 		}
+
 		if err := body(e, b.files[i].Data); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -55,10 +65,12 @@ func digest(path string) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
 		return nil, err
 	}
+
 	return []byte(hex.EncodeToString(h.Sum(nil))), nil
 }
 
@@ -67,10 +79,12 @@ func digest(path string) ([]byte, error) {
 // copy in memory. Not parallel: the allocation count is the process's.
 func TestImportKeepsALargeEntryOutOfMemory(t *testing.T) {
 	const size = 64 << 20
+
 	page := make([]byte, size)
 	for i := range page {
 		page[i] = byte(i)
 	}
+
 	sum := sha256.Sum256(page)
 	arc := bigArchive{files: []domain.ArchiveFile{
 		{Name: "big.metadata", Data: []byte(`{"visibleName":"Big","type":"DocumentType"}`)},
@@ -82,20 +96,27 @@ func TestImportKeepsALargeEntryOutOfMemory(t *testing.T) {
 	s := write.New(library.New(c, c, c), c, c, localfs.New(), porttest.PDF{}, arc, porttest.NewIDs("big"), porttest.NewClock(porttest.Epoch))
 
 	var before, after runtime.MemStats
+
 	runtime.GC()
 	runtime.ReadMemStats(&before)
+
 	got, err := s.Import(t.Context(), "big.rmdoc", "")
+
 	runtime.ReadMemStats(&after)
+
 	if err != nil || len(got) != 1 {
 		t.Fatalf("%v %+v", err, got)
 	}
+
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/4 {
 		t.Fatalf("the import allocated %d bytes for a %d-byte entry", allocated, size)
 	}
+
 	f, ok := got[0].Item.File("rm")
 	if !ok {
 		t.Fatalf("files %+v", got[0].Item.Files)
 	}
+
 	if body, ok := c.Blob(f.Hash); !ok || string(body) != hex.EncodeToString(sum[:]) {
 		t.Fatal("the page did not go up whole")
 	}
