@@ -709,3 +709,14 @@ func TestReadPagesRejectsUnknownPolicy(t *testing.T) {
 		t.Fatalf("unknown unreadable page policy: %v", err)
 	}
 }
+
+func TestContainsCanonicalText(t *testing.T) {
+	t.Parallel()
+	for stored, query := range map[string]string{"Café": "CAFE\u0301", "Cafe\u0301": "CAFÉ"} {
+		for _, p := range []domain.Page{{Paragraphs: para("one " + stored)}, {Highlights: []domain.Highlight{{Text: stored, HasText: true}}}} {
+			if !pages.Contains([]domain.Page{p}, query) {
+				t.Errorf("%q missed %q", query, stored)
+			}
+		}
+	}
+}

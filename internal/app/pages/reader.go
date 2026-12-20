@@ -18,6 +18,8 @@ import (
 	"github.com/altessa-s/rmctl/internal/app/library"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // DefaultConcurrency is how many pages are fetched and read at once.
@@ -210,15 +212,15 @@ func (sl slot) read(ctx context.Context, pr port.PageReader, fetch Fetch) (domai
 // Contains reports whether any typed paragraph or highlighted passage of
 // pages holds text, ignoring case.
 func Contains(pages []domain.Page, text string) bool {
-	needle := strings.ToLower(text)
+	needle := strings.ToLower(norm.NFC.String(text))
 	for _, p := range pages {
 		for _, para := range p.Paragraphs {
-			if strings.Contains(strings.ToLower(para.Text), needle) {
+			if strings.Contains(strings.ToLower(norm.NFC.String(para.Text)), needle) {
 				return true
 			}
 		}
 		for _, h := range p.Highlights {
-			if h.HasText && strings.Contains(strings.ToLower(h.Text), needle) {
+			if h.HasText && strings.Contains(strings.ToLower(norm.NFC.String(h.Text)), needle) {
 				return true
 			}
 		}
