@@ -19,6 +19,8 @@ import (
 	"github.com/altessa-s/rmctl/internal/app/pages"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // TextConcurrency is how many documents a text search reads at once.
@@ -114,12 +116,21 @@ func (s *Service) Find(ctx context.Context, q port.FindQuery) (*domain.Tree, []d
 		item domain.Item
 		path string
 	}
+	// A decomposed literal can target a composed name. Normalize the
+	// path only, since composing the pattern can change quantified atoms.
+	tryNFD := !norm.NFC.IsNormalString(q.Pattern)
 	var hits []hit
 	for _, it := range tree.Items() {
-		if !matches(tree, it, q, under, pattern) {
+		if !matches(tree, it, q, under) {
 			continue
 		}
-		hits = append(hits, hit{it, tree.Path(it.ID)})
+		stored := tree.Path(it.ID)
+		path := norm.NFC.String(stored)
+		if pattern == nil || pattern.MatchString(path) ||
+			(stored != path && pattern.MatchString(stored)) ||
+			(tryNFD && pattern.MatchString(norm.NFD.String(stored))) {
+			hits = append(hits, hit{it, path})
+		}
 	}
 	slices.SortStableFunc(hits, func(a, b hit) int { return strings.Compare(a.path, b.path) })
 	items := make([]domain.Item, len(hits))
@@ -160,7 +171,7 @@ func (s *Service) withText(ctx context.Context, items []domain.Item, text string
 	return out, nil
 }
 
-func matches(tree *domain.Tree, it domain.Item, q port.FindQuery, under domain.ItemID, pattern *regexp.Regexp) bool {
+func matches(tree *domain.Tree, it domain.Item, q port.FindQuery, under domain.ItemID) bool {
 	if !q.All && tree.IsTrashed(it.ID) {
 		return false
 	}
@@ -175,5 +186,5 @@ func matches(tree *domain.Tree, it domain.Item, q port.FindQuery, under domain.I
 			return false
 		}
 	}
-	return pattern == nil || pattern.MatchString(tree.Path(it.ID))
+	return true
 }

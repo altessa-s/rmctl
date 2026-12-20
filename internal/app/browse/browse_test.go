@@ -146,3 +146,41 @@ func FuzzList(f *testing.F) {
 		}
 	})
 }
+
+func TestCanonicalListAndFind(t *testing.T) {
+	t.Parallel()
+	for stored, query := range map[string]string{"Café": "Cafe\u0301", "Cafe\u0301": "Café"} {
+		s, c := service(t)
+		c.Add(porttest.Doc{ID: "d5aaaaaa", Name: stored})
+		_, listed, err := s.List(t.Context(), "/"+query, false)
+		if err != nil || len(listed) != 1 || listed[0].Name != stored {
+			t.Fatalf("list: %v %v", listed, err)
+		}
+		_, found, err := s.Find(t.Context(), port.FindQuery{Pattern: "^/" + query + "$"})
+		if err != nil || len(found) != 1 || found[0].Name != stored {
+			t.Fatalf("find: %v %v", found, err)
+		}
+	}
+}
+
+func TestFindCombiningMarkQuantifier(t *testing.T) {
+	t.Parallel()
+	s, c := service(t)
+	c.Add(porttest.Doc{ID: "d5aaaaaa", Name: "Cafe"}, porttest.Doc{ID: "d6aaaaaa", Name: "Caf"})
+	// Only the accent is optional.
+	_, found, err := s.Find(t.Context(), port.FindQuery{Pattern: "^/Cafe\u0301?$"})
+	if err != nil || len(found) != 1 || found[0].Name != "Cafe" {
+		t.Fatalf("matches: %v %v", found, err)
+	}
+}
+
+func TestFindStoredPath(t *testing.T) {
+	t.Parallel()
+	s, c := service(t)
+	const name = "Cafe\u0301"
+	c.Add(porttest.Doc{ID: "d5aaaaaa", Name: name})
+	_, found, err := s.Find(t.Context(), port.FindQuery{Pattern: `^/Cafe\p{M}$`})
+	if err != nil || len(found) != 1 || found[0].Name != name {
+		t.Fatalf("matches: %v %v", found, err)
+	}
+}
