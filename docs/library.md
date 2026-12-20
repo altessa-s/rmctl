@@ -6,7 +6,7 @@ Back to the [README](../README.md).
 
 Path lookup and `find --text` compare Unicode in NFC. For example, a name typed with `é` matches one stored with `e` followed by a combining acute accent. Listings keep the stored spelling. If two siblings match the same path, use the item's id.
 
-For literal text in `find --pattern`, NFC and NFD spellings are equivalent. rmctl runs the regular expression unchanged against the NFC path and the stored path. For decomposed patterns it also tries the NFD path. Regex operators still act on individual code points, so a quantifier after a combining accent applies to the accent alone.
+For literal text in the `find` pattern, NFC and NFD spellings are equivalent. rmctl runs the regular expression unchanged against the NFC path and the stored path. For decomposed patterns it also tries the NFD path. Regex operators still act on individual code points, so a quantifier after a combining accent applies to the accent alone.
 
 ## Space and duplicates
 

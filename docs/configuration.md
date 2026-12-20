@@ -13,7 +13,7 @@ Every profile keeps its own cache under `<user cache dir>/rmctl/<profile>/` (`RM
 
 A budget of `0` is no limit: that profile's cache never evicts, and `sync` never refuses for its size. It does not turn the cache off; `--no-cache` does.
 
-Schema 3 lets an entry's size change without changing the node hash. When the generation changes, rmctl rechecks a node-hashed root. When a record's size changes, it fetches the document index again. Older cached indexes still work offline. On the first online read after upgrading, rmctl fetches each older schema 3 index once because the cache lacks the root generation or document size. Schema 1 indexes remain reusable because their hashes cover the complete index bytes.
+In schema 3 an entry's size can change without changing the node hash. When the root's generation changes, rmctl rechecks a node-hashed root; when a record's size changes, it fetches the document index again. Schema 1 indexes stay reusable, since their hashes cover the complete index bytes.
 
 - **A read asks the cloud one question when the library has not changed:** the root's hash and generation. With the same root and a warm cache, the tree is built from disk.
 - **A write** (`put`, `mkdir`, `mv`, `trash`, `restore`, `rm`, import, `unmark`) always reads the live root and commits with the usual conflict replay; the indexes and files it writes go into the cache.
@@ -41,8 +41,6 @@ rmctl --offline get /Books/Paper -o paper.pdf
 ```
 - **`debug cache status`** reports the profile's cache: its directory, size, its budget and what set it (`budget_source`), entries by kind, and the last known root with when it was confirmed; `--all` lists every profile, each with its own budget. **`debug cache clear`** empties it, or every profile's with `--all`, after a question that names them.
 - **`register` and `logout`** clear the profile's cache, so whoever registers next under the profile never sees the last account's files.
-
-Older versions kept one blob directory for every profile; it is removed on first use, since nothing says whose its files were.
 
 ## Configuration
 

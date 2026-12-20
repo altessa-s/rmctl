@@ -2,8 +2,6 @@
 
 ## Reporting a Vulnerability
 
-The rmctl team takes security seriously. We appreciate your efforts to responsibly disclose your findings.
-
 **Please do NOT report security vulnerabilities through public GitHub issues.**
 
 Instead, please report them via email to:
