@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -555,6 +556,47 @@ func TestReplace(t *testing.T) {
 			t.Fatal("a config under a file was written")
 		}
 	})
+}
+
+// TestReplaceOpenFile pins that Replace of a file another handle holds open succeeds on POSIX, which
+// allows renaming over an open file, and on Windows, which opens files without delete sharing, fails
+// with the old content intact and then works once the handle is closed. Neither way leaves a staging
+// file in the directory.
+func TestReplaceOpenFile(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	write(t, path, "old")
+
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = f.Close() })
+
+	err = config.Replace(path, []byte("old"), true, []byte("new"), nil)
+	if runtime.GOOS == "windows" {
+		if err == nil || mustRead(t, path) != "old" {
+			t.Fatalf("open file was not preserved: %v", err)
+		}
+	} else if err != nil || mustRead(t, path) != "new" {
+		t.Fatalf("replace open file: %v", err)
+	}
+
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("replacement left files behind: %v %v", entries, err)
+	}
+
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if runtime.GOOS == "windows" {
+		if err := config.Replace(path, []byte("old"), true, []byte("new"), nil); err != nil || mustRead(t, path) != "new" {
+			t.Fatalf("replace after close: %v", err)
+		}
+	}
 }
 
 // Setting a file aside never replaces what is at the new name, and a

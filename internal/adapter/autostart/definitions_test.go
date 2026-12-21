@@ -7,6 +7,7 @@ package autostart_test
 import (
 	"encoding/binary"
 	"encoding/xml"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -147,9 +148,9 @@ func TestWindowsQuote(t *testing.T) {
 func TestStableExecutable(t *testing.T) {
 	t.Parallel()
 
-	there := func(p string) bool { return p == "/opt/homebrew/opt/rmctl/bin/rmctl" }
+	there := func(p string) bool { return p == filepath.FromSlash("/opt/homebrew/opt/rmctl/bin/rmctl") }
 	for in, want := range map[string]string{
-		"/opt/homebrew/Cellar/rmctl/1.2.3/bin/rmctl":          "/opt/homebrew/opt/rmctl/bin/rmctl",
+		"/opt/homebrew/Cellar/rmctl/1.2.3/bin/rmctl":          filepath.FromSlash("/opt/homebrew/opt/rmctl/bin/rmctl"),
 		"/opt/homebrew/Cellar/rmctl-lite/1.2.3/bin/rmctl":     "/opt/homebrew/Cellar/rmctl-lite/1.2.3/bin/rmctl",
 		"/home/linuxbrew/.linuxbrew/Cellar/rmctl/1/libexec/x": "/home/linuxbrew/.linuxbrew/Cellar/rmctl/1/libexec/x",
 		"/usr/local/bin/rmctl":                                "/usr/local/bin/rmctl",

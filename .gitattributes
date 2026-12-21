@@ -21,3 +21,6 @@ LICENSE text eol=lf
 *.json text eol=lf
 *.toml text eol=lf
 Makefile text eol=lf
+
+# The Windows task definition is compared byte for byte, CRLF included
+internal/adapter/autostart/testdata/windows.golden -text
