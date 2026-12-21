@@ -308,6 +308,21 @@ func TestRunRefusesFlags(t *testing.T) {
 	}
 }
 
+// waitUntil polls cond every millisecond until it holds, reporting true, or until patience has
+// passed, reporting false. It does not fail the test, so a goroutine may call it.
+func waitUntil(patience time.Duration, cond func() bool) bool {
+	deadline := time.Now().Add(patience)
+	for !cond() {
+		if time.Now().After(deadline) {
+			return false
+		}
+
+		time.Sleep(time.Millisecond) //nolint:forbidigo // waits for the command to start its run
+	}
+
+	return true
+}
+
 // A watch runs until it is stopped, which is an interruption.
 func TestRunWatch(t *testing.T) {
 	t.Parallel()
@@ -316,17 +331,20 @@ func TestRunWatch(t *testing.T) {
 	ctx, cancel := context.WithCancelCause(t.Context())
 
 	go func() {
-		for {
+		watching := func() bool {
 			m.mu.Lock()
-			watching := m.opts.Watch
-			m.mu.Unlock()
+			defer m.mu.Unlock()
 
-			if watching {
-				cancel(cliutil.ErrInterrupted)
-				return
-			}
+			return m.opts.Watch
+		}
 
-			time.Sleep(time.Millisecond) //nolint:forbidigo // waits for the command to start its run
+		// A run that never starts watching is stopped all the same, with
+		// a cause that is no interruption, so the assertions below fail
+		// rather than the test hanging on the blocked run.
+		if waitUntil(10*time.Second, watching) {
+			cancel(cliutil.ErrInterrupted)
+		} else {
+			cancel(errors.New("the run never started watching"))
 		}
 	}()
 

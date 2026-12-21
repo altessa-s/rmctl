@@ -204,16 +204,3 @@ type failWriter struct{}
 
 // Write always fails with a closed error.
 func (failWriter) Write([]byte) (int, error) { return 0, errors.New("closed") }
-
-// failAfter accepts n writes and refuses the rest.
-type failAfter struct{ n int }
-
-// Write succeeds for the first n calls and then fails with a closed error.
-func (f *failAfter) Write(p []byte) (int, error) {
-	if f.n > 0 {
-		f.n--
-		return len(p), nil
-	}
-
-	return 0, errors.New("closed")
-}

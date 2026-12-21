@@ -62,16 +62,19 @@ func TestE2E_WatchExec(t *testing.T) {
 	}()
 
 	waitFor(t, "the socket", func() bool { return e.cloud.Broadcast(clouddouble.SyncComplete(editFolderID, "Books")) > 0 })
-	// The folder's events are filtered out and their batch passes; the
-	// document's two events make one run.
-	time.Sleep(400 * time.Millisecond)
+	// The folder's events are filtered out and their batch passes: its run
+	// reads the library for the paths, so the root fetch shows that the
+	// batch has left the debounce, and the document's two events that
+	// follow make a run of their own.
+	waitFor(t, "the folder's batch", func() bool { return e.cloud.Hits("GET /sync/v4/root") > 0 })
 	e.cloud.Broadcast(clouddouble.SyncComplete(editDocID, "Paper; rm -rf $HOME"))
 	e.cloud.Broadcast(clouddouble.SyncComplete(editDocID, "Paper; rm -rf $HOME"))
+	// The run writes its .env last, ending with a newline: once the line is
+	// whole the program is done with both files.
 	waitFor(t, "a run", func() bool {
-		_, err := os.Stat(filepath.Join(dir, "run-0.env"))
-		return err == nil
+		env, err := os.ReadFile(filepath.Join(dir, "run-0.env"))
+		return err == nil && strings.HasSuffix(string(env), "\n")
 	})
-	time.Sleep(400 * time.Millisecond)
 
 	if err := syscall.Kill(os.Getpid(), syscall.SIGINT); err != nil {
 		t.Fatal(err)

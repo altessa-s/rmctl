@@ -126,6 +126,21 @@ func (w *watching) sleepers(t *testing.T, n int) {
 	}
 }
 
+// eventually calls try until it reports true, letting the watch's goroutines run for 10ms between
+// calls, and fails the test, naming what it waited for, once 10 seconds have passed without it.
+func eventually(t *testing.T, what string, try func() bool) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for !try() {
+		if time.Now().After(deadline) {
+			t.Fatalf("gave up waiting for %s", what)
+		}
+
+		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // gives the watch's goroutines their turn
+	}
+}
+
 // A watch makes a pass at start, then one after each local change, each
 // library event, each reconnection and each wake from sleep, once the
 // changes settle.
@@ -298,14 +313,15 @@ func TestWatchFallsBackToPolling(t *testing.T) {
 	dirs.Break(errBoom)
 	want(t, w.drive(t))
 	// The watcher is tried again once its wait is over.
-	for i := 0; dirs.Starts() < 2; i++ {
-		if i == 500 {
-			t.Fatalf("the watcher was started %d times", dirs.Starts())
+	eventually(t, "a second start of the watcher", func() bool {
+		if dirs.Starts() >= 2 {
+			return true
 		}
 
 		w.timer.Wake()
-		time.Sleep(10 * time.Millisecond) //nolint:forbidigo // gives the watch's goroutines their turn
-	}
+
+		return false
+	})
 
 	f2 := setup(t, true)
 	none := porttest.NewDirWatcher(true)
@@ -314,12 +330,14 @@ func TestWatchFallsBackToPolling(t *testing.T) {
 	want(t, w2.next(t))
 	f2.pdfFile("New.pdf", "%PDF new", 1, time10)
 	// The poll sees the file.
-	for {
-		if p := w2.drive(t); len(p.Actions) > 0 {
-			want(t, p, "upload New.pdf")
-			return
-		}
-	}
+	var p port.MirrorPass
+
+	eventually(t, "a pass with the upload", func() bool {
+		p = w2.drive(t)
+
+		return len(p.Actions) > 0
+	})
+	want(t, p, "upload New.pdf")
 }
 
 // A file still being written when a pass looked is taken by another pass
