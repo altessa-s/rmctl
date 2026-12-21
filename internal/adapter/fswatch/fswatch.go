@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -55,7 +56,7 @@ func (Watcher) Watch(ctx context.Context, dir string, skip func(string) bool, re
 
 	defer func() { _ = w.Close() }()
 
-	t := tree{w: w, dir: dir, skip: skip, budget: handleBudget(), used: new(int)}
+	t := tree{w: w, dir: dir, skip: skip, budget: handleBudget(), watched: make(map[string]bool)}
 	if err = t.add(dir); err != nil {
 		return err
 	}
@@ -87,18 +88,17 @@ func (t tree) serve(ctx context.Context, events <-chan fsnotify.Event, errs <-ch
 				return fmt.Errorf("watch %s: %w", t.dir, fs.ErrClosed)
 			}
 
+			if ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename) {
+				t.forget(ev.Name)
+			}
+
 			rel, skipped := t.rel(ev.Name)
 			if skipped || rel == "" {
 				continue
 			}
 
 			if ev.Has(fsnotify.Create) {
-				if info, serr := os.Lstat(ev.Name); serr == nil && info.IsDir() {
-					if err := t.add(ev.Name); err != nil {
-						return err
-					}
-				} else if err := t.spend(); err != nil {
-					// kqueue watches each file made in a directory it watches.
+				if err := t.created(ev.Name); err != nil {
 					return err
 				}
 			}
@@ -114,19 +114,21 @@ type tree struct {
 	dir  string
 	skip func(string) bool
 	// budget is how many directories and files the watcher may watch, 0
-	// for no limit, and used how many it watches: kqueue holds a
+	// for no limit, and watched records their names: kqueue holds a
 	// descriptor open for each, of the few the process has.
-	budget int
-	used   *int
+	budget  int
+	watched map[string]bool
 }
 
-// spend counts one more directory or file watched, or is ErrTooMany.
-func (t tree) spend() error {
+// spend records name as watched, charging the budget once per name, or is ErrTooMany when the set would grow past
+// the budget.
+func (t tree) spend(name string) error {
 	if t.budget <= 0 {
 		return nil
 	}
 
-	if *t.used++; *t.used > t.budget {
+	t.watched[name] = true
+	if len(t.watched) > t.budget {
 		return fmt.Errorf("watch %s: %w (more than %d)", t.dir, ErrTooMany, t.budget)
 	}
 
@@ -168,14 +170,14 @@ func (t tree) add(root string) error {
 		case err != nil:
 			return err
 		case !d.IsDir():
-			return t.spend()
+			return t.spend(p)
 		}
 
 		if _, skipped := t.rel(p); skipped {
 			return filepath.SkipDir
 		}
 
-		if err = t.spend(); err != nil {
+		if err = t.spend(p); err != nil {
 			return err
 		}
 
@@ -185,4 +187,24 @@ func (t tree) add(root string) error {
 
 		return nil
 	})
+}
+
+// forget releases the budget for removed entries, including a removed subtree.
+func (t tree) forget(name string) {
+	for p := range t.watched {
+		if p == name || strings.HasPrefix(p, name+string(filepath.Separator)) {
+			delete(t.watched, p)
+		}
+	}
+}
+
+// created handles a new path: a directory is added to the watch with its contents, and any other entry is charged
+// to the descriptor budget because kqueue watches every file in a watched directory.
+func (t tree) created(name string) error {
+	if info, err := os.Lstat(name); err == nil && info.IsDir() {
+		return t.add(name)
+	}
+
+	// kqueue watches each file made in a directory it watches.
+	return t.spend(name)
 }

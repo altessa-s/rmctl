@@ -167,11 +167,11 @@ func TestBudget(t *testing.T) {
 		}
 	}
 
-	if err := (tree{w: &adds{}, dir: dir, budget: 3, used: new(int)}).add(dir); !errors.Is(err, ErrTooMany) {
+	if err := (tree{w: &adds{}, dir: dir, budget: 3, watched: make(map[string]bool)}).add(dir); !errors.Is(err, ErrTooMany) {
 		t.Fatal(err)
 	}
 
-	within := tree{w: &adds{}, dir: dir, budget: 5, used: new(int)}
+	within := tree{w: &adds{}, dir: dir, budget: 5, watched: make(map[string]bool)}
 	if err := within.add(dir); err != nil {
 		t.Fatal(err)
 	}
@@ -188,5 +188,50 @@ func TestBudget(t *testing.T) {
 
 	if handleBudget() < 0 {
 		t.Fatal(handleBudget())
+	}
+}
+
+// TestBudgetReclaimsRemovedPaths pins that with a budget of two, creating and removing entries in a loop never
+// exhausts the budget, that every event still counts as a change, and that forget drops a removed subtree.
+func TestBudgetReclaimsRemovedPaths(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+
+	watched := tree{w: &adds{}, dir: dir, budget: 2, watched: make(map[string]bool)}
+	if err := watched.add(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	events := make(chan fsnotify.Event, 8)
+
+	name := filepath.Join(dir, "temporary")
+	for i, op := range []fsnotify.Op{fsnotify.Create, fsnotify.Create, fsnotify.Remove, fsnotify.Remove, fsnotify.Create, fsnotify.Rename, fsnotify.Create} {
+		entry := name
+		if i >= 4 {
+			entry += "-second"
+		}
+
+		if i == 6 {
+			entry = name + "-third"
+		}
+
+		events <- fsnotify.Event{Name: entry, Op: op}
+	}
+
+	close(events)
+
+	changes := 0
+
+	err := watched.serve(t.Context(), events, make(chan error), func() { changes++ })
+	if !errors.Is(err, fs.ErrClosed) || changes != 7 {
+		t.Fatal(err, changes)
+	}
+
+	watched.forget(name + "-third")
+	watched.watched[filepath.Join(name, "child")] = true
+	watched.forget(name)
+
+	if len(watched.watched) != 1 {
+		t.Fatal(watched.watched)
 	}
 }
