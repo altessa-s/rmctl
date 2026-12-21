@@ -113,9 +113,14 @@ var layers = map[string]rule{
 	"internal/app/prefetch": useCase("internal/app/library"),
 	"internal/app/mirror":   useCase("internal/app/library", "internal/app/fetch"),
 
-	"internal/adapter/cloud":      adapter(transport),
-	"internal/adapter/config":     {allow: []string{"internal/domain", "internal/adapter/flock"}, forbid: []string{keychainLib}},
-	"internal/adapter/secretfile": adapter(transport),
+	"internal/adapter/cloud":  adapter(transport),
+	"internal/adapter/config": {allow: []string{"internal/domain", "internal/adapter/flock", "internal/adapter/fsdir"}, forbid: []string{keychainLib}},
+	"internal/adapter/secretfile": func() rule {
+		r := adapter(transport)
+		r.allow = append(r.allow, "internal/adapter/flock")
+
+		return r
+	}(),
 	"internal/adapter/localfs": func() rule {
 		r := adapter("")
 		r.allow = append(r.allow, "internal/adapter/flock")
@@ -123,6 +128,7 @@ var layers = map[string]rule{
 		return r
 	}(),
 	"internal/adapter/flock":      adapter(""),
+	"internal/adapter/fsdir":      adapter(""),
 	"internal/adapter/autostart":  adapter(""),
 	"internal/adapter/fswatch":    adapter(fileWatcher),
 	"internal/adapter/pdf":        adapter(""),

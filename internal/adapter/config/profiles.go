@@ -16,13 +16,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/altessa-s/rmctl/internal/adapter/fsdir"
 )
 
 // ProfileDirs are the profiles that have a directory under root: a
 // directory named as a profile that holds the token file, or nothing but
 // what rmctl writes there. A missing root has none.
 func ProfileDirs(root string) ([]string, error) {
-	entries, err := os.ReadDir(root)
+	entries, err := fsdir.Read(root)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -54,7 +56,7 @@ func ProfileDirs(root string) ([]string, error) {
 // profileDir reports whether dir holds the token file, or nothing but
 // what rmctl writes in a profile's directory.
 func profileDir(dir string) (bool, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := fsdir.Read(dir)
 	if err != nil {
 		return false, fmt.Errorf("read %s: %w", dir, err)
 	}
@@ -73,7 +75,8 @@ func profileDir(dir string) (bool, error) {
 }
 
 // ours reports whether e is a file rmctl writes in a profile's directory:
-// the token file, or one being written in its place.
+// the token file, one being written in its place, or the lock file that
+// secretfile keeps beside it, which stays after the last secret is gone.
 func ours(e fs.DirEntry) bool {
 	if !e.Type().IsRegular() {
 		return false
@@ -81,7 +84,8 @@ func ours(e fs.DirEntry) bool {
 
 	name := e.Name()
 
-	return name == tokenFile || (strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
+	return name == tokenFile || name == tokenFile+".lock" ||
+		(strings.HasPrefix(name, "."+tokenFile+".") && strings.HasSuffix(name, ".part"))
 }
 
 // DirExists reports whether dir is a directory.
@@ -102,7 +106,7 @@ func DirExists(dir string) (bool, error) {
 // the directory with it: kept says so. existed is false when there was no
 // directory.
 func RemoveProfileDir(cfg Config) (existed, kept bool, err error) {
-	entries, err := os.ReadDir(cfg.ConfigDir)
+	entries, err := fsdir.Read(cfg.ConfigDir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, false, nil
 	}

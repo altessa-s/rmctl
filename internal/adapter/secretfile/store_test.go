@@ -30,7 +30,7 @@ func newStore(t *testing.T) (*secretfile.Store, string) {
 
 // TestSaveReadForget pins the store life cycle: an empty store reads nothing, saved secrets read
 // back, the file is mode 0600 in a 0700 directory, forgetting an absent name is fine, and
-// forgetting the last secret removes the file with no staging leftovers.
+// forgetting the last secret removes the file and leaves only the lock file behind.
 func TestSaveReadForget(t *testing.T) {
 	t.Parallel()
 	s, path := newStore(t)
@@ -82,7 +82,7 @@ func TestSaveReadForget(t *testing.T) {
 	}
 
 	entries, _ := os.ReadDir(filepath.Dir(path))
-	if len(entries) != 0 {
+	if len(entries) != 1 || entries[0].Name() != "token.json.lock" || !entries[0].Type().IsRegular() {
 		t.Fatalf("staging files left behind: %v", entries)
 	}
 }

@@ -149,10 +149,14 @@ func TestRemoveProfileDir(t *testing.T) {
 	}
 	// A path that is not a directory.
 	file := filepath.Join(root, "file")
-	write(t, file, "")
+	write(t, file, "keep")
 
 	if _, _, err := config.RemoveProfileDir(config.Config{ConfigDir: file}); err == nil {
 		t.Fatal("a file removed as a directory")
+	}
+
+	if got := mustRead(t, file); got != "keep" {
+		t.Fatalf("non-directory changed: %q", got)
 	}
 }
 
