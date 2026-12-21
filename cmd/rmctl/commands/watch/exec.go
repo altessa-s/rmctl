@@ -326,6 +326,25 @@ func (d *dispatcher) work(ctx context.Context) {
 // runBatch runs the command once for batch, its events filtered and
 // described with the library's paths.
 func (d *dispatcher) runBatch(ctx context.Context, b batch) {
+	events, ok := d.selectEvents(ctx, b)
+	if !ok {
+		return
+	}
+
+	stdin, err := json.Marshal(execInput{Profile: d.opts.profile, Dropped: b.dropped, Events: events}, json.Deterministic(true))
+	if err != nil {
+		cliutil.Notef(d.errOut, "exec: %v", err)
+		return
+	}
+
+	d.runProgram(ctx, d.batchEnv(events, b.dropped), append(stdin, '\n'))
+}
+
+// selectEvents describes the events of b with the library's paths and keeps
+// those that pass --only and --under. ok is false when there is nothing to
+// run: no event passes and none was dropped, or the library could not be
+// read to apply the filters to a batch that lost nothing.
+func (d *dispatcher) selectEvents(ctx context.Context, b batch) (events []execEvent, ok bool) {
 	var tree *domain.Tree
 	if d.tree != nil {
 		t, err := d.tree(ctx)
@@ -333,7 +352,7 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 			cliutil.Notef(d.errOut, "exec: the library for the paths: %v", err)
 
 			if (d.opts.only != "" || d.opts.under != "") && b.dropped == 0 {
-				return
+				return nil, false
 			}
 		}
 
@@ -346,7 +365,7 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 		cliutil.Notef(d.errOut, "exec: %d older events of this batch were dropped; the run gets the newest %d (RMCTL_DROPPED)", b.dropped, len(b.events))
 	}
 
-	events := make([]execEvent, 0, len(b.events))
+	events = make([]execEvent, 0, len(b.events))
 	if !filtersBlind {
 		for _, s := range b.events {
 			ev, ok := d.describe(tree, s)
@@ -358,15 +377,21 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	// A batch that lost events always runs, even when no kept event passes
 	// the filters: the dropped count tells the program to rescan.
 	if len(events) == 0 && b.dropped == 0 {
-		return
+		return nil, false
 	}
 
+	return events, true
+}
+
+// batchEnv is the environment of a run for events, of which dropped older
+// ones were lost: the last event's fields, the counts and the profile.
+func (d *dispatcher) batchEnv(events []execEvent, dropped int) []string {
 	var last execEvent
 	if len(events) > 0 {
 		last = events[len(events)-1]
 	}
 
-	env := []string{
+	return []string{
 		"RMCTL_EVENT=" + last.Event,
 		"RMCTL_ID=" + last.ID,
 		"RMCTL_NAME=" + last.Name,
@@ -375,16 +400,15 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 		"RMCTL_THIS_DEVICE=" + strconv.FormatBool(last.ThisDevice),
 		"RMCTL_TIME=" + last.Time,
 		"RMCTL_COUNT=" + strconv.Itoa(len(events)),
-		"RMCTL_DROPPED=" + strconv.Itoa(b.dropped),
+		"RMCTL_DROPPED=" + strconv.Itoa(dropped),
 		"RMCTL_PROFILE=" + d.opts.profile,
 	}
+}
 
-	stdin, err := json.Marshal(execInput{Profile: d.opts.profile, Dropped: b.dropped, Events: events}, json.Deterministic(true))
-	if err != nil {
-		cliutil.Notef(d.errOut, "exec: %v", err)
-		return
-	}
-
+// runProgram runs the program once with env and stdin under --exec-timeout,
+// and notes on standard error a run that timed out, was stopped at
+// interrupt, could not start or exited with a failure.
+func (d *dispatcher) runProgram(ctx context.Context, env []string, stdin []byte) {
 	runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.opts.timeout)
 	defer cancel()
 	// Ctrl-C leaves the run its grace period, then ends it.
@@ -396,7 +420,7 @@ func (d *dispatcher) runBatch(ctx context.Context, b batch) {
 	})
 	defer stop()
 
-	code, err := d.run.Run(runCtx, d.opts.argv, env, append(stdin, '\n'), d.errOut)
+	code, err := d.run.Run(runCtx, d.opts.argv, env, stdin, d.errOut)
 	prog := d.opts.argv[0]
 
 	switch {
