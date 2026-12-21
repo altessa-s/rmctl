@@ -157,10 +157,10 @@ func (e *Env) Services(cmd *cobra.Command) (Services, error) {
 	e.built = true
 	access := AccessOf(cmd)
 	req := Request{Profile: Profile(cmd), ReadOnly: access != AccessLive, JSON: e.JSON(cmd)}
-	req.Quiet, _ = cmd.Flags().GetBool(FlagQuiet)     //nolint:errcheck // persistent flag
-	req.Verbose, _ = cmd.Flags().GetBool(FlagVerbose) //nolint:errcheck // the flag is persistent on the root
+	req.Quiet = BoolFlag(cmd, FlagQuiet)
+	req.Verbose = BoolFlag(cmd, FlagVerbose)
 
-	req.NoCache, _ = cmd.Flags().GetBool(FlagNoCache) //nolint:errcheck // the flag is persistent on the root
+	req.NoCache = BoolFlag(cmd, FlagNoCache)
 	if f := cmd.Flags().Lookup(FlagOffline); f != nil && f.Changed {
 		on := f.Value.String() == "true"
 		req.Offline = &on
@@ -182,7 +182,7 @@ func (e *Env) Listing(cmd *cobra.Command) *domain.Tree {
 	if !e.listed {
 		e.listed = true
 		req := Request{Profile: Profile(cmd), ReadOnly: true, Completion: true}
-		req.NoCache, _ = cmd.Flags().GetBool(FlagNoCache) //nolint:errcheck // the flag is persistent on the root
+		req.NoCache = BoolFlag(cmd, FlagNoCache)
 
 		svc, closer, err := e.factory(cmd.Context(), req)
 		if err == nil {
@@ -242,9 +242,16 @@ func ProfileName(cmd *cobra.Command) string {
 }
 
 // Yes reports --yes.
-func Yes(cmd *cobra.Command) bool {
-	on, _ := cmd.Flags().GetBool(FlagYes) //nolint:errcheck // the flag is persistent on the root
-	return on
+func Yes(cmd *cobra.Command) bool { return BoolFlag(cmd, FlagYes) }
+
+// BoolFlag returns the value of cmd's boolean flag name, local or inherited
+// from the root, and false when cmd has no such flag or it is not a bool.
+// The flags it reads are declared by rmctl itself, so a lookup that fails is
+// a programming error that a test catches, not something to report.
+func BoolFlag(cmd *cobra.Command, name string) bool {
+	on, err := cmd.Flags().GetBool(name)
+
+	return err == nil && on
 }
 
 // ErrNoService means a command needs a service the factory did not provide.
@@ -284,10 +291,7 @@ func AddPersistentFlags(root *cobra.Command, env *Env) {
 	flags.Bool(FlagNoCache, false, "neither read nor write the cache on disk")
 
 	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
-		offline, _ := cmd.Flags().GetBool(FlagOffline) //nolint:errcheck // declared just above
-
-		noCache, _ := cmd.Flags().GetBool(FlagNoCache) //nolint:errcheck // declared just above
-		if offline && noCache {
+		if BoolFlag(cmd, FlagOffline) && BoolFlag(cmd, FlagNoCache) {
 			return Usagef("--offline reads the cache, and --no-cache turns it off")
 		}
 
@@ -301,8 +305,7 @@ func AddPersistentFlags(root *cobra.Command, env *Env) {
 // It preserves confirmation prompts and clears progress before commentary.
 func (e *Env) ProgressStreams(cmd *cobra.Command) Streams {
 	s := e.Streams
-	quiet, _ := cmd.Flags().GetBool(FlagQuiet) //nolint:errcheck // persistent flag
-	s.IsTerminal = s.IsTerminal && !e.JSON(cmd) && !quiet
+	s.IsTerminal = s.IsTerminal && !e.JSON(cmd) && !BoolFlag(cmd, FlagQuiet)
 	s.eraseProgress = true
 
 	return s

@@ -115,7 +115,7 @@ func newBackup(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Prune, "prune", false, "delete the archives of documents deleted or trashed instead of moving them to removed/")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "back up into a directory holding another profile's backup")
 	cmd.Flags().BoolVar(&opts.Rescope, "rescope", false, "back up into a directory holding another path's backup, moving what is outside to removed/")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "documents at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("documents at a time (0: the default, %d)", port.DefaultJobs))
 	cmd.AddCommand(newBackupRestore(env))
 
 	return cmd

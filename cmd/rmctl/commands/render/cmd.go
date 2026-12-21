@@ -5,6 +5,7 @@
 package render
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
 	"slices"
@@ -233,7 +234,7 @@ func New(env *cliutil.Env) *cobra.Command {
 	fl.StringVar(&f.id, "id", "", "the document of a local archive that holds several: an id or a unique prefix")
 	fl.BoolVarP(&f.tree.All, "all", "a", false, "with a folder: draw the documents in the trash too")
 	fl.BoolVar(&f.tree.Incremental, "incremental", false, "with a folder: skip a document whose PDF is there, drawn from it as it is with these options")
-	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, "with a folder: documents at a time (0: the default)")
+	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, fmt.Sprintf("with a folder: documents at a time (0: the default, %d)", port.DefaultJobs))
 	completeValues(cmd)
 
 	return cmd

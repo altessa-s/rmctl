@@ -10,14 +10,10 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/altessa-s/rmctl/internal/app/fetch"
 	"github.com/altessa-s/rmctl/internal/app/outdir"
 	"github.com/altessa-s/rmctl/internal/domain"
 	"github.com/altessa-s/rmctl/internal/port"
 )
-
-// DefaultJobs is how many documents of a folder are drawn at a time.
-const DefaultJobs = fetch.DefaultJobs
 
 // TopDir names the directory the whole library is drawn into without one.
 const TopDir = outdir.TopDir
@@ -122,7 +118,7 @@ func (s *Service) RenderTree(
 
 	jobs := tree.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 	// An interrupted drawing reports the documents it finished.
 	finished, err := outdir.Each(ctx, len(plan), jobs, func(ctx context.Context, i int) (port.RenderedDocument, error) {

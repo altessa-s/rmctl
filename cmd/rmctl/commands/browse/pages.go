@@ -64,7 +64,7 @@ func (f *pageFlags) add(cmd *cobra.Command) {
 // else json when $RMCTL_FORMAT asks for it, else text. The global formats
 // table and plain are for records; a document's text has its own.
 func (f *pageFlags) resolved(cmd *cobra.Command, env *cliutil.Env) (string, error) {
-	if asJSON, _ := cmd.Flags().GetBool(cliutil.FlagJSON); asJSON { //nolint:errcheck // the flag is persistent on the root
+	if cliutil.BoolFlag(cmd, cliutil.FlagJSON) {
 		return formatJSON, nil
 	}
 

@@ -322,6 +322,23 @@ func TestCommit(t *testing.T) {
 	})
 }
 
+// TestReplaceExisting pins that ReplaceExisting swaps a record that is there, like Replace, and that
+// a record missing from the list is domain.ErrVanished rather than a list without the change.
+func TestReplaceExisting(t *testing.T) {
+	t.Parallel()
+
+	recs := []domain.Record{{ID: "a", Hash: "1"}, {ID: "b", Hash: "2"}}
+
+	out, err := library.ReplaceExisting(recs, domain.Record{ID: "a", Hash: "3"})
+	if err != nil || out[0].Hash != "3" || recs[0].Hash != "1" {
+		t.Fatalf("%v %v", out, err)
+	}
+
+	if out, err := library.ReplaceExisting(recs, domain.Record{ID: "z"}); !errors.Is(err, domain.ErrVanished) || out != nil {
+		t.Fatalf("%v %v", out, err)
+	}
+}
+
 // TestReplace pins that Replace swaps the record with the same ID in a copy and reports a missing
 // ID, and that ReplaceFile does the same for files by name.
 func TestReplace(t *testing.T) {

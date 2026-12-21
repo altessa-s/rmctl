@@ -193,6 +193,7 @@ func TestImportRefusals(t *testing.T) {
 			},
 		},
 		{name: "bad metadata", files: []domain.ArchiveFile{{Name: "x1.metadata", Data: []byte(`{`)}, {Name: "x1.content", Data: []byte(`{}`)}}},
+		{name: "a bare identifier", files: append(docFiles("x1", "X"), domain.ArchiveFile{Name: "x1"}), want: write.ErrNotADocument},
 		{name: "no document", raw: `[{"Name":"a.b/x","Data":""},{"Name":".hidden","Data":""}]`, want: write.ErrNotADocument},
 	} {
 		f := setup(t)

@@ -364,7 +364,7 @@ func newMput(env *cliutil.Env) *cobra.Command {
 			return env.Emit(cmd, cliutil.Report(report))
 		},
 	}
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("transfers at a time (0: the default, %d)", port.DefaultJobs))
 	cmd.Flags().BoolVar(&opts.Incremental, "incremental", false, "skip documents the folder already holds by name")
 
 	return cmd

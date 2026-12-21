@@ -26,8 +26,6 @@ const (
 	MaxUpload = 500 << 20
 	// epubTail is how much of an EPUB's end is searched for its DRM marker.
 	epubTail = 128 << 10
-	// DefaultJobs is how many files a recursive upload sends at once.
-	DefaultJobs = 4
 )
 
 // extPDF is the extension of a PDF upload.
@@ -55,14 +53,9 @@ func (s *Service) Put(ctx context.Context, local, dest string, opts port.PutOpti
 		return domain.Item{}, err
 	}
 
-	name := opts.Name
-	if name == "" {
-		base := filepath.Base(local)
-		name = base[:len(base)-len(filepath.Ext(base))]
-	}
-
-	if strings.TrimSpace(name) == "" {
-		return domain.Item{}, domain.ErrEmptyName
+	name, err := putName(local, opts)
+	if err != nil {
+		return domain.Item{}, err
 	}
 
 	if err = checkPutOptions(local, up, opts); err != nil {
@@ -96,24 +89,58 @@ func (s *Service) Put(ctx context.Context, local, dest string, opts port.PutOpti
 		}
 	}
 
-	if opts.DryRun {
-		kind := domain.KindPDF
-		if up.ext == "epub" {
-			kind = domain.KindEPUB
-		}
-
-		would := domain.Item{Name: name, Kind: kind, Parent: parent, Size: up.size, Tags: opts.Tags}
-		if replacing {
-			would.ID = old.ID
-		}
-
-		return would, nil
-	}
-
-	if replacing {
+	switch {
+	case opts.DryRun:
+		return putDryRun(name, parent, up, opts, old, replacing), nil
+	case replacing:
 		return s.replace(ctx, old, up, opts, progress)
+	default:
+		return s.createDocument(ctx, local, name, parent, up, opts, progress)
+	}
+}
+
+// putName is the visible name an upload of local takes: opts.Name, or the
+// file's name without its extension. A name that is only white space is
+// domain.ErrEmptyName.
+func putName(local string, opts port.PutOptions) (string, error) {
+	name := opts.Name
+	if name == "" {
+		base := filepath.Base(local)
+		name = base[:len(base)-len(filepath.Ext(base))]
 	}
 
+	if strings.TrimSpace(name) == "" {
+		return "", domain.ErrEmptyName
+	}
+
+	return name, nil
+}
+
+// putDryRun is the item a dry run reports for up uploaded as name under
+// parent: a PDF or an EPUB with the upload's size and tags, under old's
+// identifier when replacing it, else with none.
+func putDryRun(name string, parent domain.ItemID, up upload, opts port.PutOptions, old domain.Item, replacing bool) domain.Item {
+	kind := domain.KindPDF
+	if up.ext == "epub" {
+		kind = domain.KindEPUB
+	}
+
+	would := domain.Item{Name: name, Kind: kind, Parent: parent, Size: up.size, Tags: opts.Tags}
+	if replacing {
+		would.ID = old.ID
+	}
+
+	return would
+}
+
+// createDocument uploads up as a new document named name under parent: the
+// original, its .content, .metadata and .pagedata and its index, then adds
+// its record in a commit. When parent is gone or in the trash by the time
+// of the commit, the metadata is rewritten to file the document at the top
+// level.
+func (s *Service) createDocument(
+	ctx context.Context, local, name string, parent domain.ItemID, up upload, opts port.PutOptions, progress port.Progress,
+) (domain.Item, error) {
 	now := s.clock.Now()
 	id := s.ids.NewID()
 
@@ -125,12 +152,7 @@ func (s *Service) Put(ctx context.Context, local, dest string, opts port.PutOpti
 	content := s.content(up, tagsOf(opts.Tags, now.UnixMilli()), opts.Cover)
 	meta := opened(domain.NewDocumentMetadata(name, parent, now), opts.CurrentPage)
 
-	list := []named{{name: string(id) + ".content", body: content}, {name: string(id) + ".metadata", body: meta.Bytes()}}
-	if up.pages > 0 {
-		list = append(list, named{name: string(id) + ".pagedata", body: domain.Pagedata(up.pages)})
-	}
-
-	rest, err := s.uploadAll(ctx, list)
+	rest, err := s.uploadAll(ctx, indexFiles(id, content, meta, up.pages))
 	if err != nil {
 		return domain.Item{}, err
 	}
@@ -242,6 +264,27 @@ func sameName(tree *domain.Tree, folder domain.ItemID, name string) (domain.Item
 	}
 }
 
+// guardReplayTarget returns old as it stands in tree when a commit, or its
+// replay after a conflict, is about to replace its pages. old was chosen as
+// the document of its name in its folder, so a document that has left the
+// library is domain.ErrVanished, one in the trash domain.ErrInTrash, and one
+// moved or renamed meanwhile domain.ErrReplaceTargetChanged: the replay
+// must not replace it somewhere else or under another name.
+func guardReplayTarget(tree *domain.Tree, old domain.Item) (domain.Item, error) {
+	cur, ok := tree.Get(old.ID)
+
+	switch {
+	case !ok:
+		return domain.Item{}, domain.ErrVanished
+	case tree.IsTrashed(cur.ID):
+		return domain.Item{}, domain.ErrInTrash
+	case cur.Parent != old.Parent || cur.Name != old.Name:
+		return domain.Item{}, domain.ErrReplaceTargetChanged
+	}
+
+	return cur, nil
+}
+
 // replace swaps the original of old for the uploaded file. The new index
 // holds the original, a fresh .content carrying old's tags and the new
 // ones, the .pagedata and the rewritten metadata: old's pages and their
@@ -255,19 +298,9 @@ func (s *Service) replace(ctx context.Context, old domain.Item, up upload, opts 
 	var result domain.Item
 
 	_, err = s.lib.Commit(ctx, func(ctx context.Context, tree *domain.Tree, state port.RootState) ([]domain.Record, error) {
-		cur, ok := tree.Get(old.ID)
-		if !ok {
-			return nil, domain.ErrVanished
-		}
-
-		if tree.IsTrashed(cur.ID) {
-			return nil, domain.ErrInTrash
-		}
-		// The document was chosen as the one of this name in this folder; a
-		// replay after a conflict must not replace it somewhere else or
-		// under another name.
-		if cur.Parent != old.Parent || cur.Name != old.Name {
-			return nil, domain.ErrReplaceTargetChanged
+		cur, gerr := guardReplayTarget(tree, old)
+		if gerr != nil {
+			return nil, gerr
 		}
 
 		now := s.clock.Now()
@@ -297,12 +330,7 @@ func (s *Service) replace(ctx context.Context, old domain.Item, up upload, opts 
 		meta = opened(meta.Rewritten(up.pages, now), opts.CurrentPage)
 		content := domain.ReplacedContent(oldContent, s.content(up, tags, opts.Cover))
 
-		list := []named{{name: string(cur.ID) + ".content", body: content}, {name: string(cur.ID) + ".metadata", body: meta.Bytes()}}
-		if up.pages > 0 {
-			list = append(list, named{name: string(cur.ID) + ".pagedata", body: domain.Pagedata(up.pages)})
-		}
-
-		rest, uerr := s.uploadAll(ctx, list)
+		rest, uerr := s.uploadAll(ctx, indexFiles(cur.ID, content, meta, up.pages))
 		if uerr != nil {
 			return nil, uerr
 		}
@@ -320,9 +348,8 @@ func (s *Service) replace(ctx context.Context, old domain.Item, up upload, opts 
 		}
 
 		result = domain.NewItem(rec, files, meta, names)
-		records, _ := library.Replace(state.Records, rec)
 
-		return records, nil
+		return library.ReplaceExisting(state.Records, rec)
 	})
 	if err != nil {
 		return domain.Item{}, err
@@ -471,7 +498,7 @@ func (s *Service) Upload(ctx context.Context, dir, dest string, opts port.Upload
 
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 
 	err = concurrency.Process(ctx, indexes, func(ctx context.Context, i int) error {

@@ -25,9 +25,6 @@ import (
 // each note was written from, and with which options.
 const RecordName = ".rmctl-notes.json"
 
-// DefaultJobs is how many documents of a folder are read at a time.
-const DefaultJobs = 4
-
 // noteExt is the extension of a note.
 const noteExt = "md"
 
@@ -161,7 +158,7 @@ func (s *Service) NotesTree(
 
 	jobs := tree.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 	// An interrupted run reports the documents it finished.
 	finished, err := outdir.Each(ctx, len(plan), jobs, func(ctx context.Context, i int) (port.NotedDocument, error) {

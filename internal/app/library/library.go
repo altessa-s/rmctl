@@ -477,6 +477,19 @@ func Replace(records []domain.Record, rec domain.Record) ([]domain.Record, bool)
 	return out, false
 }
 
+// ReplaceExisting is Replace inside a commit, where rec's record has to be
+// in records: a missing one means the item left the library while the
+// change was made, and the error is domain.ErrVanished, so that the commit
+// does not drop the new record and report success.
+func ReplaceExisting(records []domain.Record, rec domain.Record) ([]domain.Record, error) {
+	out, found := Replace(records, rec)
+	if !found {
+		return nil, domain.ErrVanished
+	}
+
+	return out, nil
+}
+
 // ReplaceFile returns files with the file named f.Name swapped for f.
 func ReplaceFile(files []domain.File, f domain.File) []domain.File {
 	out := slices.Clone(files)

@@ -221,7 +221,10 @@ func (s *Service) moveChange(
 		return nil, domain.Item{}, err
 	}
 
-	records, _ := library.Replace(state.Records, rec)
+	records, err := library.ReplaceExisting(state.Records, rec)
+	if err != nil {
+		return nil, domain.Item{}, err
+	}
 
 	return records, domain.NewItem(rec, files, edited, cur.Tags), nil
 }
@@ -375,7 +378,10 @@ func (s *Service) editChange(
 			return nil, nil, err
 		}
 
-		records, _ = library.Replace(records, rec)
+		if records, err = library.ReplaceExisting(records, rec); err != nil {
+			return nil, nil, err
+		}
+
 		results = append(results, domain.NewItem(rec, files, edited, cur.Tags))
 	}
 
@@ -394,6 +400,25 @@ func (s *Service) rewriteMetadata(ctx context.Context, it domain.Item, meta doma
 	rec, err := s.docs.PutIndex(ctx, it.ID, files)
 
 	return rec, files, err
+}
+
+// indexFiles lists the files of document id that a change uploads before
+// it puts a new index: its .content when content is not nil, its .metadata,
+// and a .pagedata of pages blank templates when pages is above zero.
+func indexFiles(id domain.ItemID, content []byte, meta domain.Metadata, pages int) []named {
+	list := make([]named, 0, 3)
+
+	if content != nil {
+		list = append(list, named{name: string(id) + ".content", body: content})
+	}
+
+	list = append(list, named{name: string(id) + ".metadata", body: meta.Bytes()})
+
+	if pages > 0 {
+		list = append(list, named{name: string(id) + ".pagedata", body: domain.Pagedata(pages)})
+	}
+
+	return list
 }
 
 // named is a file to upload.

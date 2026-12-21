@@ -189,7 +189,7 @@ func newMget(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().StringVarP(&dir, "output", "o", "", "directory to write into")
 	cmd.Flags().BoolVar(&opts.Incremental, "incremental", false, "skip files already present")
 	cmd.Flags().BoolVar(&opts.Delete, "delete", false, "remove local files the folder no longer holds")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("transfers at a time (0: the default, %d)", port.DefaultJobs))
 	cliutil.CompleteFlags(cmd, map[string]cobra.CompletionFunc{"output": cliutil.CompleteDirs})
 	_ = cmd.MarkFlagRequired("output") //nolint:errcheck // the flag exists
 

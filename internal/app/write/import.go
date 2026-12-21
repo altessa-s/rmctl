@@ -161,8 +161,7 @@ func (s *Service) PlanImport(ctx context.Context, local, dest string) ([]port.Im
 		id := s.identifier(d.id, chosen, taken)
 
 		files := make([]domain.File, len(d.files))
-		for i, f := range d.files {
-			name, _ := domain.RenameRecord(f.name, d.id, id)
+		for i, name := range renamedFiles(d, id) {
 			files[i] = domain.File{Name: name, Size: d.sizes[i]}
 		}
 
@@ -171,6 +170,19 @@ func (s *Service) PlanImport(ctx context.Context, local, dest string) ([]port.Im
 	}
 
 	return result, nil
+}
+
+// renamedFiles returns the names of d's files, in order, filed under id
+// instead of d.id. The bool RenameRecord returns is not checked: document
+// admits only files whose names are records of d.id, so every name is
+// renamed.
+func renamedFiles(d archived, id domain.ItemID) []string {
+	names := make([]string, len(d.files))
+	for i, f := range d.files {
+		names[i], _ = domain.RenameRecord(f.name, d.id, id)
+	}
+
+	return names
 }
 
 // identifier is the identifier document from goes in under: its own while
@@ -202,11 +214,11 @@ func (s *Service) place(ctx context.Context, d archived, id, parent domain.ItemI
 func (s *Service) placeProgress(ctx context.Context, d archived, id, parent domain.ItemID, progress port.Progress) (placed, error) {
 	meta := d.meta.ImportedUnder(parent)
 
+	names := renamedFiles(d, id)
+
 	list := make([]named, len(d.files))
 	for i, f := range d.files {
-		name, _ := domain.RenameRecord(f.name, d.id, id)
-
-		n := named{name: name, body: f.body, path: f.path}
+		n := named{name: names[i], body: f.body, path: f.path}
 		if f.name == string(d.id)+".metadata" {
 			n.body, n.path = meta.Bytes(), ""
 		}
@@ -300,6 +312,13 @@ func document(g domain.ArchiveDocument, bodies map[string][]byte, staged map[str
 
 	d := archived{id: g.ID}
 	for _, e := range g.Entries {
+		// A name that is the identifier alone, with no dot or slash after
+		// it, is no record of the document: it could not go in under
+		// another identifier.
+		if _, ok := domain.RenameRecord(e.Name, g.ID, g.ID); !ok {
+			return archived{}, fmt.Errorf("%q is not a record of %s: %w", e.Name, g.ID, ErrNotADocument)
+		}
+
 		d.files = append(d.files, named{name: e.Name, body: bodies[e.Name], path: staged[e.Name]})
 		d.sizes = append(d.sizes, e.Size)
 	}

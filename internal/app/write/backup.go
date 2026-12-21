@@ -209,8 +209,7 @@ func (s *Service) plannedRestore(work []restoring, plan folderPlan, state port.R
 			id := s.identifier(d.id, chosen, taken)
 
 			files := make([]domain.File, len(d.files))
-			for i, f := range d.files {
-				name, _ := domain.RenameRecord(f.name, d.id, id)
+			for i, name := range renamedFiles(d, id) {
 				files[i] = domain.File{Name: name, Size: d.sizes[i]}
 			}
 

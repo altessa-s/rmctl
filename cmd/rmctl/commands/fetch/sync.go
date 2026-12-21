@@ -87,7 +87,7 @@ func newSync(env *cliutil.Env) *cobra.Command {
 		ValidArgsFunction: cliutil.UpTo(1, cliutil.CompleteRemote(env, true)),
 		SilenceUsage:      true,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if noCache, _ := cmd.Flags().GetBool(cliutil.FlagNoCache); noCache { //nolint:errcheck // the flag is persistent on the root
+			if cliutil.BoolFlag(cmd, cliutil.FlagNoCache) {
 				return cliutil.Usage(port.ErrNoCacheToSync)
 			}
 
@@ -121,7 +121,7 @@ func newSync(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Files, "files", false, "fetch every file of each document too: originals, for get, export, mget, backup and render")
 	cmd.Flags().BoolVarP(&opts.All, "all", "a", false, "sync the documents in the trash too")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "walk the library even when the last sync covers this one")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("transfers at a time (0: the default, %d)", port.DefaultJobs))
 
 	return cmd
 }

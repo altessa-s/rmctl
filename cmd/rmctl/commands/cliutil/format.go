@@ -81,7 +81,7 @@ func (e *Env) Output(cmd *cobra.Command) (Output, error) {
 
 // formatName returns the output format selected for cmd.
 func (e *Env) formatName(cmd *cobra.Command) (string, error) {
-	asJSON, _ := cmd.Flags().GetBool(FlagJSON) //nolint:errcheck // the flag is persistent on the root
+	asJSON := BoolFlag(cmd, FlagJSON)
 	if f := globalFlag(cmd, FlagFormat); f != nil && f.Changed {
 		name := f.Value.String()
 		if asJSON && name != output.FormatJSON {

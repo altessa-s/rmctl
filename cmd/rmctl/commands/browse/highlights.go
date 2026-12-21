@@ -5,6 +5,7 @@
 package browse
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -142,7 +143,7 @@ func newHighlights(env *cliutil.Env) *cobra.Command {
 	fl.BoolVar(&f.tree.AllDocs, "all-docs", false, "with a folder: write a note for every document, highlights or not")
 	fl.BoolVar(&f.tree.Incremental, "incremental", false, "with a folder: skip a document whose note is there, written from it as it is with these options")
 	fl.BoolVar(&f.tree.Prune, "prune", false, "with a folder: move the notes of documents no longer below it into .rmctl-removed")
-	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, "with a folder: documents at a time (0: the default)")
+	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, fmt.Sprintf("with a folder: documents at a time (0: the default, %d)", port.DefaultJobs))
 
 	return cmd
 }

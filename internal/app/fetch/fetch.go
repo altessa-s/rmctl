@@ -22,9 +22,6 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
-// DefaultJobs is how many files a mirror downloads at once.
-const DefaultJobs = 4
-
 // Service implements port.Fetcher.
 type Service struct {
 	lib      *library.Library
@@ -249,7 +246,7 @@ func (s *Service) Mirror(ctx context.Context, query, dir string, opts port.Mirro
 
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 
 	err = concurrency.Process(ctx, indexes, func(ctx context.Context, i int) error {

@@ -66,15 +66,13 @@ func (c *command) configure() {
 
 // run prints the version.
 func (c *command) run(cmd *cobra.Command, _ []string) error {
-	full, _ := cmd.Flags().GetBool("full") //nolint:errcheck // the flag exists
-
-	r := result(full, c.env.Streams.Renders)
+	r := result(cliutil.BoolFlag(cmd, "full"), c.env.Streams.Renders)
 	if !cmd.Flags().Changed("output") {
 		return c.env.Emit(cmd, r)
 	}
 
-	output, _ := cmd.Flags().GetString("output")                    //nolint:errcheck // the flag exists
-	if asJSON, _ := cmd.Flags().GetBool(cliutil.FlagJSON); asJSON { //nolint:errcheck // the flag is persistent on the root
+	output, _ := cmd.Flags().GetString("output") //nolint:errcheck // the flag exists
+	if cliutil.BoolFlag(cmd, cliutil.FlagJSON) {
 		output = "json"
 	}
 

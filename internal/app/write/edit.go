@@ -137,7 +137,12 @@ func (s *Service) editItems(ctx context.Context, queries []string, needContent b
 			}
 
 			if edited.Changed {
-				records, _ = library.Replace(records, rec)
+				next, rerr := library.ReplaceExisting(records, rec)
+				if rerr != nil {
+					return nil, rerr
+				}
+
+				records = next
 			}
 
 			results = append(results, edited)
@@ -178,15 +183,12 @@ func (s *Service) editOne(ctx context.Context, cur domain.Item, needContent bool
 		return port.Edited{Item: cur}, domain.Record{}, err
 	}
 
-	list := []named{{name: string(cur.ID) + ".metadata", body: nextMeta.Bytes()}}
-
 	tags := cur.Tags
 	if nextContent != nil {
-		list = append(list, named{name: string(cur.ID) + ".content", body: nextContent})
 		tags = domain.ContentTags(nextContent)
 	}
 
-	uploaded, err := s.uploadAll(ctx, list)
+	uploaded, err := s.uploadAll(ctx, indexFiles(cur.ID, nextContent, nextMeta, 0))
 	if err != nil {
 		return port.Edited{}, domain.Record{}, err
 	}

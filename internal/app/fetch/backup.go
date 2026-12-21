@@ -116,7 +116,7 @@ func (s *Service) Backup(ctx context.Context, dir, query string, opts port.Backu
 
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 
 	indexes := make([]int, len(docs))

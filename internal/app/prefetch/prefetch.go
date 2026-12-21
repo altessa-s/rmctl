@@ -19,9 +19,6 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
-// DefaultJobs is how many files a sync downloads at once, as many as mget.
-const DefaultJobs = 4
-
 // rootPath is the query of the whole library.
 const rootPath = "/"
 
@@ -402,7 +399,7 @@ func (s *Service) fetch(ctx context.Context, p plan, opts port.SyncOptions) (int
 
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
 
 	var (

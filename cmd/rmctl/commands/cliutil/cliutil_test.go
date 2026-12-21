@@ -747,3 +747,30 @@ func BenchmarkCandidates(b *testing.B) {
 		})
 	}
 }
+
+// TestBoolFlag pins that BoolFlag reads a local flag and one inherited from the root, and is false
+// for a flag that is not set, one that does not exist and one that is not a bool.
+func TestBoolFlag(t *testing.T) {
+	t.Parallel()
+
+	root := &cobra.Command{Use: "root"}
+	root.PersistentFlags().Bool("inherited", false, "")
+
+	child := &cobra.Command{Use: "child", RunE: func(*cobra.Command, []string) error { return nil }}
+	child.Flags().Bool("local", false, "")
+	child.Flags().Bool("unset", false, "")
+	child.Flags().String("text", "true", "")
+	root.AddCommand(child)
+
+	root.SetArgs([]string{"child", "--local", "--inherited"})
+
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]bool{"local": true, "inherited": true, "unset": false, "missing": false, "text": false} {
+		if got := BoolFlag(child, name); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
+	}
+}

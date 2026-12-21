@@ -212,7 +212,11 @@ func (s *Service) unmark(ctx context.Context, it domain.Item, selected []string,
 		return report, nil, err
 	}
 
-	out, _ := library.Replace(records, rec)
+	out, err := library.ReplaceExisting(records, rec)
+	if err != nil {
+		return report, nil, err
+	}
+
 	report.Item = domain.NewItem(rec, files, edited, it.Tags)
 
 	return report, out, nil

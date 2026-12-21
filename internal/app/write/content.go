@@ -98,14 +98,9 @@ func (s *Service) putContent(ctx context.Context, tree *domain.Tree, parent doma
 	var result domain.Item
 
 	_, err = s.lib.Commit(ctx, func(ctx context.Context, tree *domain.Tree, state port.RootState) ([]domain.Record, error) {
-		cur, ok := tree.Get(old.ID)
-		switch {
-		case !ok:
-			return nil, domain.ErrVanished
-		case tree.IsTrashed(cur.ID):
-			return nil, domain.ErrInTrash
-		case cur.Parent != old.Parent || cur.Name != old.Name:
-			return nil, domain.ErrReplaceTargetChanged
+		cur, gerr := guardReplayTarget(tree, old)
+		if gerr != nil {
+			return nil, gerr
 		}
 		// The pages are laid out again on a replay: the document may have
 		// changed on the tablet meanwhile.
@@ -124,9 +119,8 @@ func (s *Service) putContent(ctx context.Context, tree *domain.Tree, parent doma
 		}
 
 		result = domain.NewItem(rec, files, meta, cur.Tags)
-		records, _ := library.Replace(state.Records, rec)
 
-		return records, nil
+		return library.ReplaceExisting(state.Records, rec)
 	})
 	if err != nil {
 		return domain.Item{}, err
