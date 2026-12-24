@@ -31,6 +31,7 @@ func UnreadablePages(cmd *cobra.Command) (port.Unreadable, error) {
 	if err != nil {
 		return "", err
 	}
+
 	policy := port.Unreadable(strings.ToLower(raw))
 	switch policy {
 	case port.UnreadablePlaceholder, port.UnreadableBlank, port.UnreadableStrict:
@@ -62,18 +63,23 @@ func PagesErr(path string, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if errors.Is(err, domain.ErrPagesUnsupported) {
 		return fmt.Errorf("%s: %w", path, ErrNoPages)
 	}
+
 	if errors.Is(err, domain.ErrArchivesUnsupported) {
 		return fmt.Errorf("%s: %w", path, ErrNoArchives)
 	}
+
 	if errors.Is(err, domain.ErrRenderLite) {
 		return fmt.Errorf("%s: %w", path, ErrNoRenderLite)
 	}
+
 	if errors.Is(err, domain.ErrRenderUnsupported) {
 		return fmt.Errorf("%s: %w", path, ErrNoRender)
 	}
+
 	return fmt.Errorf("%s: %w", path, err)
 }
 
@@ -81,6 +87,7 @@ func PagesErr(path string, err error) error {
 // identifier, and a comma separates several in one value.
 func SplitPages(values []string) []string {
 	var out []string
+
 	for _, v := range values {
 		for part := range strings.SplitSeq(v, ",") {
 			if part = strings.TrimSpace(part); part != "" {
@@ -88,6 +95,7 @@ func SplitPages(values []string) []string {
 			}
 		}
 	}
+
 	return out
 }
 
@@ -99,6 +107,8 @@ func LocalArchive(arg string) bool {
 	if !strings.EqualFold(filepath.Ext(arg), ".rmdoc") {
 		return false
 	}
+
 	fi, err := os.Stat(arg)
+
 	return err == nil && fi.Mode().IsRegular()
 }

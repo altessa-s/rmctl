@@ -29,15 +29,19 @@ func Commands(env *cliutil.Env) []*cobra.Command {
 	for _, c := range cmds {
 		cliutil.WithAccess(c, cliutil.AccessOffline)
 	}
+
 	return cmds
 }
 
+// browser returns the browsing service of the command.
 func browser(cmd *cobra.Command, env *cliutil.Env) (port.Browser, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Browser { return s.Browser })
 }
 
+// newLs builds the ls command, which lists a folder.
 func newLs(env *cliutil.Env) *cobra.Command {
 	var long, all bool
+
 	cmd := &cobra.Command{
 		Use:     "ls [path]",
 		GroupID: GroupID,
@@ -60,24 +64,30 @@ func newLs(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) == 1 {
 				query = args[0]
 			}
+
 			tree, items, err := b.List(cmd.Context(), query, all)
 			if err != nil {
 				return fmt.Errorf("ls: %w", err)
 			}
+
 			return env.Emit(cmd, cliutil.Items(tree, items, long))
 		},
 	}
 	cmd.Flags().BoolVarP(&long, "long", "l", false, "add the modification time and the size")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "include the trash")
+
 	return cmd
 }
 
+// newTree builds the tree command, which prints a folder and everything below it.
 func newTree(env *cliutil.Env) *cobra.Command {
 	var all bool
+
 	cmd := &cobra.Command{
 		Use:     "tree [path]",
 		GroupID: GroupID,
@@ -103,20 +113,24 @@ func newTree(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			tree, err := b.Tree(cmd.Context())
 			if err != nil {
 				return fmt.Errorf("tree: %w", err)
 			}
+
 			root := domain.RootID
 			if len(args) == 1 {
 				if root, err = tree.ResolveFolder(args[0]); err != nil {
 					return fmt.Errorf("tree: %s: %w", args[0], err)
 				}
 			}
+
 			return PrintTree(cmd, env, tree, root, all)
 		},
 	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "include the trash")
+
 	return cmd
 }
 
@@ -124,16 +138,20 @@ func newTree(env *cliutil.Env) *cobra.Command {
 // error stream.
 func PrintTree(cmd *cobra.Command, env *cliutil.Env, tree *domain.Tree, root domain.ItemID, all bool) error {
 	nodes := cliutil.BuildTree(tree, root, all)
+
 	errOut := cmd.ErrOrStderr()
 	if nodes.Repeated > 0 {
 		cliutil.Notef(errOut, "%d items repeat an identifier — the first of each is shown", nodes.Repeated)
 	}
+
 	if nodes.Stranded > 0 {
 		cliutil.Notef(errOut, "%d items name a parent that leads nowhere — shown at the top", nodes.Stranded)
 	}
+
 	return env.Emit(cmd, output.Result{JSON: cliutil.TreeJSON(tree, root, all), Doc: output.Doc{output.Tree{Nodes: nodes.Nodes}}})
 }
 
+// newStat builds the stat command, which shows one item's details.
 func newStat(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "stat <path|id>",
@@ -155,11 +173,14 @@ func newStat(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			tree, it, err := b.Stat(cmd.Context(), args[0])
 			if err != nil {
 				return fmt.Errorf("stat: %w", err)
 			}
+
 			view := statView{ItemView: cliutil.View(tree, it), Files: fileViews(it.Files)}
+
 			return env.Emit(cmd, statResult(it, view))
 		},
 	}
@@ -171,17 +192,20 @@ type statView struct {
 	Files []fileView `json:"files"`
 }
 
+// fileView is the printable form of one file of an item.
 type fileView struct {
 	Name string `json:"name"`
 	Hash string `json:"hash"`
 	Size int64  `json:"size"`
 }
 
+// fileViews converts files into their printable form.
 func fileViews(files []domain.File) []fileView {
 	out := make([]fileView, 0, len(files))
 	for _, f := range files {
 		out = append(out, fileView{Name: f.Name, Hash: f.Hash, Size: f.Size})
 	}
+
 	return out
 }
 
@@ -203,17 +227,21 @@ func statResult(it domain.Item, v statView) output.Result {
 		{Key: "tags", Value: tags},
 		{Key: keyHash, Value: output.ID(v.Hash)},
 	}}
+
 	files := output.Table{Columns: []output.Column{
 		{Title: "file", Role: output.RoleName}, {Title: "size", Role: output.RoleSize}, {Title: keyHash, Role: output.RoleHash},
 	}}
 	for _, f := range v.Files {
 		files.Rows = append(files.Rows, []output.Cell{output.Text(f.Name), output.Size(f.Size), output.ID(f.Hash)})
 	}
+
 	return output.Result{JSON: v, Doc: output.Doc{rec, files}}
 }
 
+// newFind builds the find command, which searches the library.
 func newFind(env *cliutil.Env) *cobra.Command {
 	var q port.FindQuery
+
 	cmd := &cobra.Command{
 		Use:     "find [pattern]",
 		GroupID: GroupID,
@@ -239,16 +267,20 @@ func newFind(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if len(args) == 1 {
 				q.Pattern = args[0]
 			}
+
 			tree, items, err := b.Find(cmd.Context(), q)
 			if err != nil {
 				if q.Text != "" {
 					return cliutil.PagesErr("find", err)
 				}
+
 				return fmt.Errorf("find: %w", err)
 			}
+
 			return env.Emit(cmd, findResult(tree, items))
 		},
 	}
@@ -259,6 +291,7 @@ func newFind(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().StringVar(&q.Text, "text", "", "typed or highlighted text holds this, ignoring case")
 	cmd.ValidArgsFunction = cobra.NoFileCompletions
 	cliutil.CompleteFlags(cmd, map[string]cobra.CompletionFunc{"under": cliutil.CompleteRemote(env, true)})
+
 	return cmd
 }
 
@@ -271,11 +304,13 @@ func findResult(tree *domain.Tree, items []domain.Item) output.Result {
 		{Title: "pinned", Detail: true},
 		{Title: "trashed", Detail: true},
 	}}
+
 	for _, it := range items {
 		trashed := tree.IsTrashed(it.ID)
 		path := cliutil.NameCell(it, trashed)
 		path.Kind, path.Text = output.KindPath, tree.Path(it.ID)
 		t.Rows = append(t.Rows, []output.Cell{path, output.Text(string(it.Kind)), output.ID(string(it.ID)), output.Bool(it.Pinned), output.Bool(trashed)})
 	}
+
 	return output.Result{JSON: cliutil.Views(tree, items), Doc: output.Doc{t}}
 }

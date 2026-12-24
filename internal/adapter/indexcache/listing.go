@@ -29,6 +29,7 @@ type listing struct {
 	Items      []listingItem `json:"items"`
 }
 
+// listingItem is one item of the stored listing.
 type listingItem struct {
 	ID      string `json:"i"`
 	Name    string `json:"n"`
@@ -60,9 +61,11 @@ func NewListings(store Store, log *slog.Logger) *Listings {
 	if store == nil {
 		panic("indexcache: a store is required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Listings{store: store, log: log}
 }
 
@@ -73,28 +76,34 @@ func (l *Listings) PutListing(hash string, tree *domain.Tree) {
 	if tree == nil {
 		return
 	}
+
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	if hash == l.last && hash != "" {
 		return
 	}
+
 	if l.last == "" && hash != "" {
 		if data, ok := l.store.Entry(spaceState, listingKey); ok && bytes.HasPrefix(data, listingHead(hash)) {
 			l.last = hash
 			return
 		}
 	}
+
 	v := listing{Version: entryVersion, Hash: hash, Generation: tree.Generation, Items: make([]listingItem, 0, tree.Len())}
 	for _, it := range tree.Items() {
 		v.Items = append(v.Items, listingItem{
 			ID: string(it.ID), Name: it.Name, Kind: string(it.Kind), Parent: string(it.Parent), Trashed: it.TrashedHere(),
 		})
 	}
+
 	data, err := json.Marshal(v)
 	if err != nil {
 		l.log.Debug("listing not encoded", "err", err)
 		return
 	}
+
 	l.store.PutEntry(spaceState, listingKey, data)
 	l.last = hash
 }
@@ -123,17 +132,21 @@ func (c Completion) Listing(context.Context) (*domain.Tree, error) {
 	if c.store == nil {
 		return nil, port.ErrNoListing
 	}
+
 	data, ok := c.store.Peek(spaceState, listingKey)
 	if !ok {
 		return nil, port.ErrNoListing
 	}
+
 	var v listing
 	if err := json.Unmarshal(data, &v); err != nil || v.Version != entryVersion {
 		return nil, port.ErrNoListing
 	}
+
 	items := make([]domain.Item, 0, len(v.Items))
 	for _, it := range v.Items {
 		items = append(items, domain.NewListedItem(domain.ItemID(it.ID), it.Name, domain.Kind(it.Kind), domain.ItemID(it.Parent), it.Trashed))
 	}
+
 	return domain.NewTree(v.Generation, items), nil
 }

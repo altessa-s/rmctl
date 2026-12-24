@@ -27,6 +27,7 @@ func Commands(env *cliutil.Env) []*cobra.Command {
 	return []*cobra.Command{offline(newGet(env)), offline(newExport(env)), offline(newMget(env)), offline(newBackup(env)), newSync(env)}
 }
 
+// fetcher returns the download service of the command.
 func fetcher(cmd *cobra.Command, env *cliutil.Env) (port.Fetcher, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Fetcher { return s.Fetcher })
 }
@@ -41,8 +42,10 @@ func printPath(cmd *cobra.Command, env *cliutil.Env, path string) error {
 	return env.Emit(cmd, output.Result{JSON: pathView{Path: path}, Doc: output.Doc{output.Body{Text: path}}})
 }
 
+// newGet builds the get command, which downloads one item.
 func newGet(env *cliutil.Env) *cobra.Command {
 	var dest string
+
 	cmd := &cobra.Command{
 		Use:     "get <path|id>",
 		GroupID: cliutil.GroupRead,
@@ -65,16 +68,21 @@ func newGet(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			progress, done := cliutil.Progress(env.ProgressStreams(cmd), "downloading")
 			path, err := f.Get(cmd.Context(), args[0], dest, progress)
+
 			done()
+
 			if err != nil {
 				return fmt.Errorf("get: %w", err)
 			}
+
 			return printPath(cmd, env, path)
 		},
 	}
 	cmd.Flags().StringVarP(&dest, "output", "o", "", "file to write")
+
 	return cmd
 }
 
@@ -85,8 +93,10 @@ type exportView struct {
 	Files     int    `json:"files"`
 }
 
+// newExport builds the export command, which converts items to PDF, PNG or SVG.
 func newExport(env *cliutil.Env) *cobra.Command {
 	var dest string
+
 	cmd := &cobra.Command{
 		Use:     "export <path|id>... -o <file.rmdoc>",
 		GroupID: cliutil.GroupRead,
@@ -111,12 +121,16 @@ func newExport(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			progress, done := cliutil.Transfer(env.ProgressStreams(cmd), "exporting")
 			report, err := f.Export(cmd.Context(), args, dest, progress)
+
 			done()
+
 			if err != nil {
 				return cliutil.PagesErr("export", err)
 			}
+
 			return env.Emit(cmd, output.Fields(exportView(report),
 				output.Field{Key: "path", Value: output.Path(report.Path)},
 				output.Field{Key: "documents", Value: output.Count(report.Documents)},
@@ -125,14 +139,17 @@ func newExport(env *cliutil.Env) *cobra.Command {
 	}
 	cmd.Flags().StringVarP(&dest, "output", "o", "", "archive to write")
 	_ = cmd.MarkFlagRequired("output") //nolint:errcheck // the flag exists
+
 	return cmd
 }
 
+// newMget builds the mget command, which downloads several items.
 func newMget(env *cliutil.Env) *cobra.Command {
 	var (
 		dir  string
 		opts port.MirrorOptions
 	)
+
 	cmd := &cobra.Command{
 		Use:     "mget <path> -o <dir>",
 		GroupID: cliutil.GroupRead,
@@ -155,21 +172,26 @@ func newMget(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			progress, done := cliutil.Transfer(env.ProgressStreams(cmd), "downloading")
 			opts.Progress = progress
 			report, err := f.Mirror(cmd.Context(), args[0], dir, opts)
+
 			done()
+
 			if err != nil {
 				return fmt.Errorf("mget: %w", err)
 			}
+
 			return env.Emit(cmd, cliutil.Report(report))
 		},
 	}
 	cmd.Flags().StringVarP(&dir, "output", "o", "", "directory to write into")
 	cmd.Flags().BoolVar(&opts.Incremental, "incremental", false, "skip files already present")
 	cmd.Flags().BoolVar(&opts.Delete, "delete", false, "remove local files the folder no longer holds")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("transfers at a time (0: the default, %d)", port.DefaultJobs))
 	cliutil.CompleteFlags(cmd, map[string]cobra.CompletionFunc{"output": cliutil.CompleteDirs})
 	_ = cmd.MarkFlagRequired("output") //nolint:errcheck // the flag exists
+
 	return cmd
 }

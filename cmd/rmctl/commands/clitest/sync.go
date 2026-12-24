@@ -20,11 +20,14 @@ func (f *Fake) Sync(_ context.Context, query string, o port.SyncOptions) (port.S
 			o.Progress(p)
 		}
 	}
+
 	args := []string{query}
+
 	for _, a := range []string{opt(o.Files, "files"), opt(o.All, "all"), opt(o.Force, "force"), "jobs=" + strconv.Itoa(o.Jobs)} {
 		if a != "" {
 			args = append(args, a)
 		}
 	}
+
 	return f.Synced, f.record("Sync", args...)
 }

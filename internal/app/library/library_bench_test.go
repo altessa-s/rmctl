@@ -18,6 +18,7 @@ func BenchmarkLoad(b *testing.B) {
 	c.AddLarge(100, 100)
 	b.Run("cold", func(b *testing.B) {
 		b.ReportAllocs()
+
 		for b.Loop() {
 			if _, _, err := library.New(c, c, c).Load(b.Context()); err != nil {
 				b.Fatal(err)
@@ -29,7 +30,9 @@ func BenchmarkLoad(b *testing.B) {
 		if _, _, err := lib.Load(b.Context()); err != nil {
 			b.Fatal(err)
 		}
+
 		b.ReportAllocs()
+
 		for b.Loop() {
 			if _, _, err := lib.Load(b.Context()); err != nil {
 				b.Fatal(err)

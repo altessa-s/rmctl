@@ -37,36 +37,45 @@ func TestE2E_Render(t *testing.T) {
 	if out := e.ok("render", "/Notes", "-o", pdf, "--paper", "letter"); !strings.Contains(out, "pages\t2\n") {
 		t.Fatalf("render: %q", out)
 	}
+
 	if data, err := os.ReadFile(pdf); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("%s: %v", pdf, err)
 	}
 
 	page := filepath.Join(dir, "page.png")
 	e.ok("render", "/Notes", "--page", "2", "--scale", "0.5", "-o", page)
+
 	data, err := os.ReadFile(page)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if config, err := png.DecodeConfig(bytes.NewReader(data)); err != nil || config.Width != 702 {
 		t.Fatalf("%+v %v", config, err)
 	}
+
 	if code, _, stderr := e.rmctl("render", "/Notes", "--page", "3", "-o", page); code != 1 || !strings.Contains(stderr, "no such page") {
 		t.Fatalf("page 3 of 2: %d %q", code, stderr)
 	}
 
 	photo := filepath.Join(dir, "page.jpeg")
 	e.ok("render", "/Notes", "--page", "1", "--scale", "0.5", "--quality", "60", "--no-template", "-o", photo)
+
 	if data, err = os.ReadFile(photo); err != nil {
 		t.Fatal(err)
 	}
+
 	if config, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil || config.Width != 702 {
 		t.Fatalf("%+v %v", config, err)
 	}
+
 	vector := filepath.Join(dir, "page.out")
 	e.ok("render", "/Notes", "--page", "2", "--format", "svg", "-o", vector)
+
 	if data, err = os.ReadFile(vector); err != nil {
 		t.Fatal(err)
 	}
+
 	var svg struct {
 		XMLName xml.Name
 	}
@@ -76,6 +85,7 @@ func TestE2E_Render(t *testing.T) {
 
 	archive := filepath.Join(dir, "notes.rmdoc")
 	e.ok("export", "/Notes", "-o", archive)
+
 	offline := filepath.Join(dir, "offline.pdf")
 	if out := e.ok("render", archive, "--offline", "-o", offline, "--json"); !strings.Contains(out, `"pages": 2`) {
 		t.Fatalf("render of the archive: %q", out)
@@ -88,6 +98,7 @@ func TestE2E_Render(t *testing.T) {
 func TestE2E_RenderFolder(t *testing.T) {
 	e := newE2E(t)
 	e.register()
+
 	modified := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	page := tabletPage(t, "Bold_Heading_Bullet_Normal.rm")
 	e.cloud.Seed(t,
@@ -104,32 +115,40 @@ func TestE2E_RenderFolder(t *testing.T) {
 		clouddouble.Item{ID: "r0000000-0000-4000-8000-0000000000a3", Name: "Old", Kind: clouddouble.Notebook, PageBodies: [][]byte{page}, Trashed: true},
 	)
 	dir := filepath.Join(t.TempDir(), "out")
+
 	out := e.ok("render", "/Clients", "-o", dir, "--jobs", "2", "--json")
 	if !strings.Contains(out, `"rendered": 2`) || !strings.Contains(out, `"pages": 2`) {
 		t.Fatalf("render: %q", out)
 	}
+
 	for _, name := range []string{"Kickoff.pdf", "Harbor/Contract-Draft.pdf"} {
 		path := filepath.Join(dir, name)
+
 		data, err := os.ReadFile(path)
 		if err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 			t.Fatalf("%s: %v", path, err)
 		}
+
 		if info, err := os.Stat(path); err != nil || !info.ModTime().Equal(modified) {
 			t.Fatalf("%s: %v %v", path, info.ModTime(), err)
 		}
 	}
+
 	if out = e.ok("render", "/Clients", "-o", dir, "--incremental", "--json"); !strings.Contains(out, `"unchanged": 2`) {
 		t.Fatalf("incremental: %q", out)
 	}
 	// The whole library, the trash too, into its own directory.
 	all := t.TempDir()
 	t.Chdir(all)
+
 	if out = e.ok("render", "/", "--all", "--json"); !strings.Contains(out, `"rendered": 3`) {
 		t.Fatalf("render /: %q", out)
 	}
+
 	if _, err := os.Stat(filepath.Join(all, "remarkable", "Old.pdf")); err != nil {
 		t.Fatal(err)
 	}
+
 	if code, _, stderr := e.rmctl("render", "/Clients", "--page", "1"); code != 2 || !strings.Contains(stderr, "leave --page out") {
 		t.Fatalf("--page with a folder: %d %q", code, stderr)
 	}
@@ -147,6 +166,7 @@ func TestE2E_Open(t *testing.T) {
 		PageBodies: [][]byte{tabletPage(t, "Bold_Heading_Bullet_Normal.rm")},
 	})
 	out := e.ok("open", "/Notes", "--json")
+
 	var first struct {
 		Path  string `json:"path"`
 		Drawn bool   `json:"drawn"`
@@ -155,35 +175,45 @@ func TestE2E_Open(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &first); err != nil || !first.Drawn || first.Pages != 1 {
 		t.Fatalf("%q %v", out, err)
 	}
+
 	cache := os.Getenv("RMCTL_CACHE_DIR")
 	if !strings.HasPrefix(first.Path, filepath.Join(cache, "default", "rendered")+string(filepath.Separator)) ||
 		filepath.Base(first.Path) != "Notes-rendered.pdf" {
 		t.Fatalf("drawn at %s", first.Path)
 	}
+
 	if data, err := os.ReadFile(first.Path); err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 		t.Fatalf("%s: %v", first.Path, err)
 	}
+
 	blobs := e.cloud.Hits("GET /sync/v3/files/*")
 	if again := e.ok("open", "o0", "--json"); !strings.Contains(again, `"drawn": false`) || !strings.Contains(again, first.Path) {
 		t.Fatalf("open again: %q", again)
 	}
+
 	if n := e.cloud.Hits("GET /sync/v3/files/*"); n != blobs {
 		t.Fatalf("a kept drawing downloaded %d files", n-blobs)
 	}
+
 	page := e.ok("open", "/Notes", "--page", "1")
 	if !strings.Contains(page, "Notes-p1.png") {
 		t.Fatalf("open --page: %q", page)
 	}
+
 	if shown := e.opener.shown(); len(shown) != 3 || shown[0] != first.Path || shown[1] != first.Path {
 		t.Fatalf("shown %v", shown)
 	}
+
 	if status := e.ok("debug", "cache", "status", "--json"); !strings.Contains(status, `"rendered": 2`) {
 		t.Fatalf("status: %q", status)
 	}
+
 	e.ok("debug", "cache", "clear", "--yes")
+
 	if _, err := os.Stat(first.Path); !os.IsNotExist(err) {
 		t.Fatal("clearing the cache kept the drawing")
 	}
+
 	var temp struct {
 		Path string `json:"path"`
 	}
@@ -191,14 +221,19 @@ func TestE2E_Open(t *testing.T) {
 		strings.HasPrefix(temp.Path, cache) || filepath.Base(temp.Path) != "Notes-rendered.pdf" {
 		t.Fatalf("--no-cache drew at %s: %v", temp.Path, err)
 	}
+
 	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(temp.Path)) })
 }
 
+// TestE2E_RenderMissingPage pins that render counts missing and unreadable pages in its report
+// without failing, and that a single page render under strict mode counts the one page asked for.
 func TestE2E_RenderMissingPage(t *testing.T) {
 	e := newE2E(t)
 	e.register()
+
 	archive := mixedPages(t)
 	e.ok("put", archive, "/", "--yes")
+
 	dir := t.TempDir()
 
 	for _, query := range []string{archive, "/Mixed"} {

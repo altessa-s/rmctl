@@ -19,11 +19,14 @@ func BenchmarkRename(b *testing.B) {
 	s := write.New(libraryOf(c), c, c, porttest.NewMemFiles(), porttest.PDF{}, porttest.NewArchiver(porttest.NewMemFiles()), porttest.NewIDs("b"), porttest.NewClock(porttest.Epoch))
 	names := [2]string{"/Folder 3/Renamed", "/Folder 3/Doc 5"}
 	i := 0
+
 	b.ReportAllocs()
+
 	for b.Loop() {
 		if _, err := s.Move(b.Context(), "d0030005", names[i%2]); err != nil {
 			b.Fatal(err)
 		}
+
 		i++
 	}
 }
@@ -33,7 +36,9 @@ func BenchmarkMkdir(b *testing.B) {
 	c := porttest.NewCloud()
 	c.AddLarge(100, 100)
 	s := write.New(libraryOf(c), c, c, porttest.NewMemFiles(), porttest.PDF{}, porttest.NewArchiver(porttest.NewMemFiles()), porttest.NewIDs("b"), porttest.NewClock(porttest.Epoch))
+
 	b.ReportAllocs()
+
 	for b.Loop() {
 		if _, err := s.Mkdir(b.Context(), "/Folder 1/Sub", true); err != nil {
 			b.Fatal(err)

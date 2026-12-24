@@ -41,9 +41,11 @@ var (
 	_ port.ArchiveWriter = (*Archiver)(nil)
 )
 
+// fail returns the error set for method.
 func (a *Archiver) fail(method string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+
 	return a.Fail[method]
 }
 
@@ -53,15 +55,18 @@ func (a *Archiver) CheckName(name string) error {
 	if err := a.fail("CheckName"); err != nil {
 		return err
 	}
+
 	parts := strings.Split(name, "/")
 	if name == "" || len(parts) > 2 || strings.ContainsAny(name, "\\\x00") {
 		return fmt.Errorf("%w: %q", ErrBadArchiveName, name)
 	}
+
 	for _, p := range parts {
 		if p == "" || strings.HasPrefix(p, ".") {
 			return fmt.Errorf("%w: %q", ErrBadArchiveName, name)
 		}
 	}
+
 	return nil
 }
 
@@ -71,19 +76,24 @@ func (a *Archiver) WriteArchive(path string, sources []port.ArchiveSource) error
 	if err := a.fail("WriteArchive"); err != nil {
 		return err
 	}
+
 	files := make([]domain.ArchiveFile, len(sources))
 	for i, s := range sources {
 		data, ok := a.Files.File(s.Path)
 		if !ok {
 			return fmt.Errorf("%s: %w", s.Path, fs.ErrNotExist)
 		}
+
 		files[i] = domain.ArchiveFile{Name: s.Name, Data: data}
 	}
+
 	data, err := a.Pack(files)
 	if err != nil {
 		return err
 	}
+
 	a.Files.Write(path, data)
+
 	return nil
 }
 
@@ -92,19 +102,25 @@ func (a *Archiver) Pack(files []domain.ArchiveFile) ([]byte, error) {
 	if err := a.fail("Pack"); err != nil {
 		return nil, err
 	}
+
 	if len(files) == 0 {
 		return nil, errors.New("porttest: an archive needs a file")
 	}
+
 	seen := map[string]bool{}
+
 	for _, f := range files {
 		if err := a.CheckName(f.Name); err != nil {
 			return nil, err
 		}
+
 		if seen[f.Name] {
 			return nil, fmt.Errorf("%w: %q repeats", ErrBadArchiveName, f.Name)
 		}
+
 		seen[f.Name] = true
 	}
+
 	return json.Marshal(files)
 }
 
@@ -113,52 +129,65 @@ func (a *Archiver) OpenArchive(path string) (port.Archive, error) {
 	if err := a.fail("OpenArchive"); err != nil {
 		return nil, err
 	}
+
 	data, ok := a.Files.File(path)
 	if !ok {
 		return nil, fmt.Errorf("open %s: %w", path, fs.ErrNotExist)
 	}
+
 	var files []domain.ArchiveFile
 	if err := json.Unmarshal(data, &files); err != nil {
 		return nil, fmt.Errorf("open %s: not an archive: %w", path, err)
 	}
+
 	return &memArchive{owner: a, files: files}, nil
 }
 
+// memArchive is an open archive that lives in memory.
 type memArchive struct {
 	owner *Archiver
 	files []domain.ArchiveFile
 }
 
+// entryOf converts an archive file into an entry.
 func entryOf(f domain.ArchiveFile) domain.ArchiveEntry {
 	id := f.Name
 	if i := strings.IndexAny(id, "./"); i >= 0 {
 		id = id[:i]
 	}
+
 	return domain.ArchiveEntry{Name: f.Name, Size: int64(len(f.Data)), DocumentID: domain.ItemID(id)}
 }
 
+// Entries returns the entries of the archive.
 func (m *memArchive) Entries() []domain.ArchiveEntry {
 	out := make([]domain.ArchiveEntry, len(m.files))
 	for i, f := range m.files {
 		out[i] = entryOf(f)
 	}
+
 	return out
 }
 
+// Read calls body for each entry that keep accepts, with the entry's contents.
 func (m *memArchive) Read(keep func(domain.ArchiveEntry) bool, body func(domain.ArchiveEntry, []byte) error) error {
 	if err := m.owner.fail("Read"); err != nil {
 		return err
 	}
+
 	for _, f := range m.files {
 		e := entryOf(f)
 		if keep != nil && !keep(e) {
 			continue
 		}
+
 		if err := body(e, f.Data); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
+// Close does nothing.
 func (m *memArchive) Close() error { return nil }

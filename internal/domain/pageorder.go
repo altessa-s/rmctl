@@ -36,20 +36,26 @@ func PageList(content []byte) (ids []string, listed bool, err error) {
 	if err := json.Unmarshal(content, &c); err != nil {
 		return nil, false, MalformedFile("content", err.Error())
 	}
+
 	if c.CPages != nil {
 		listed = slices.ContainsFunc(c.CPages.Pages, func(p cPage) bool { return p.ID != "" })
 		return orderCPages(c.CPages.Pages), listed, nil
 	}
+
 	if len(c.Pages) == 0 || c.Pages.Kind() == 'n' {
 		return nil, false, nil
 	}
+
 	if err := json.Unmarshal(c.Pages, &ids); err != nil {
 		return nil, false, MalformedFile("content", "pages is not a list of identifiers")
 	}
+
 	ids = slices.DeleteFunc(ids, func(id string) bool { return id == "" })
+
 	return ids, len(ids) > 0, nil
 }
 
+// cPage is one entry of the page list of a content file.
 type cPage struct {
 	ID  string `json:"id"`
 	Idx struct {
@@ -66,6 +72,7 @@ func (p cPage) deleted() bool {
 	if p.Deleted == nil {
 		return false
 	}
+
 	switch string(p.Deleted.Value) {
 	case "", "0", "false", "null":
 		return false
@@ -74,14 +81,17 @@ func (p cPage) deleted() bool {
 	}
 }
 
+// orderCPages returns the page IDs of pages in the order the tablet shows them.
 func orderCPages(pages []cPage) []string {
 	live := slices.DeleteFunc(pages, func(p cPage) bool { return p.ID == "" || p.deleted() })
 	// The idx keys sort as strings; two pages of one key keep the file's order.
 	slices.SortStableFunc(live, func(a, b cPage) int { return cmp.Compare(a.Idx.Value, b.Idx.Value) })
+
 	ids := make([]string, len(live))
 	for i, p := range live {
 		ids[i] = p.ID
 	}
+
 	return ids
 }
 

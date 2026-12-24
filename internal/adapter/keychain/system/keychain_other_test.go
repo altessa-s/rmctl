@@ -14,15 +14,20 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
+// TestUnsupported pins that, without the macOS keychain, Get, Put and Delete
+// all fail with port.ErrKeychainUnsupported.
 func TestUnsupported(t *testing.T) {
 	t.Parallel()
+
 	var k system.Keychain
 	if _, _, err := k.Get("s", "a"); !errors.Is(err, port.ErrKeychainUnsupported) {
 		t.Fatal(err)
 	}
+
 	if err := k.Put("s", "a", "l", "v"); !errors.Is(err, port.ErrKeychainUnsupported) {
 		t.Fatal(err)
 	}
+
 	if err := k.Delete("s", "a"); !errors.Is(err, port.ErrKeychainUnsupported) {
 		t.Fatal(err)
 	}

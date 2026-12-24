@@ -77,31 +77,41 @@ func (c *Cloud) Seed(tb testing.TB, items ...Item) {
 	tb.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	root, err := rmcloud.Parse(string(c.blobs[c.rootHash]))
 	if err != nil {
 		tb.Fatalf("clouddouble: the root does not parse: %v", err)
 	}
+
 	entries := root.Entries
+
 	for _, it := range items {
 		it.Pages = max(it.Pages, len(it.PageBodies))
 		entries = append(entries, c.seedItem(tb, it))
 	}
+
 	c.rootHash = c.put([]byte(rmcloud.SerializeRoot(entries)))
 	c.generation++
 }
 
+// seedItem stores it in the cloud and returns its index entry.
 func (c *Cloud) seedItem(tb testing.TB, it Item) rmcloud.Entry {
 	tb.Helper()
+
 	var files []rmcloud.Entry
+
 	add := func(name string, body []byte) {
 		files = append(files, rmcloud.Entry{Hash: c.put(body), Type: "0", DocumentID: name, Size: int64(len(body))})
 	}
+
 	meta := it.Raw
 	if meta == nil {
 		meta = metadata(tb, it)
 	}
+
 	add(it.ID+".metadata", meta)
 	add(it.ID+".content", content(tb, it))
+
 	switch it.Kind {
 	case PDF:
 		add(it.ID+".pdf", orDefault(it.Body, "%PDF-1.4\n% seeded "+it.ID+"\n"))
@@ -110,32 +120,41 @@ func (c *Cloud) seedItem(tb testing.TB, it Item) rmcloud.Entry {
 	default:
 		// A folder, a notebook and a template have no original.
 	}
+
 	if it.Kind != Folder {
 		for p := range it.Pages {
 			body := []byte("reMarkable .lines file, version=6 " + strconv.Itoa(p))
 			if p < len(it.PageBodies) {
 				body = it.PageBodies[p]
 			}
+
 			add(fmt.Sprintf("%s/page-%d.rm", it.ID, p), body)
 		}
+
 		if it.Pages > 0 {
 			add(it.ID+".pagedata", []byte(strings.Repeat("Blank\n", it.Pages)))
 		}
 	}
+
 	index := []byte(rmcloud.SerializeDocument(files, it.ID))
 	if it.IndexV3 {
 		var b strings.Builder
 		b.WriteString(string(rmcloud.SchemaV3) + "\n")
+
 		for _, f := range files {
 			b.WriteString(f.Line() + "\n")
 		}
+
 		index = []byte(b.String())
 	}
+
 	var size int64
 	for _, f := range files {
 		size += f.Size
 	}
+
 	hash := c.put(index)
+
 	if it.ByNodeHash {
 		node, err := rmcloud.NodeHash(files)
 		if err != nil {
@@ -146,23 +165,29 @@ func (c *Cloud) seedItem(tb testing.TB, it Item) rmcloud.Entry {
 		c.blobs[node] = index
 		hash = node
 	}
+
 	recordType := it.RecordType
 	if recordType == "" {
 		recordType = "80000000"
 	}
+
 	return rmcloud.Entry{Hash: hash, Type: recordType, DocumentID: it.ID, Subfiles: len(files), Size: size}
 }
 
+// metadata returns the metadata file of it.
 func metadata(tb testing.TB, it Item) []byte {
 	tb.Helper()
+
 	modified := it.Modified
 	if modified.IsZero() {
 		modified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
+
 	parent := it.Parent
 	if it.Trashed {
 		parent = "trash"
 	}
+
 	m := map[string]any{
 		"visibleName":  it.Name,
 		"parent":       parent,
@@ -179,6 +204,7 @@ func metadata(tb testing.TB, it Item) []byte {
 		m["createdTime"] = strconv.FormatInt(modified.UnixMilli(), 10)
 		m["lastOpenedPage"] = 0
 	}
+
 	if !it.Minimal {
 		m["version"] = 1
 		m["deleted"] = it.Deleted
@@ -191,23 +217,30 @@ func metadata(tb testing.TB, it Item) []byte {
 	if err != nil {
 		tb.Fatal(err)
 	}
+
 	return out
 }
 
+// content returns the content file of it.
 func content(tb testing.TB, it Item) []byte {
 	tb.Helper()
+
 	if it.Kind == Folder {
 		return []byte("{}")
 	}
+
 	tags := make([]map[string]any, 0, len(it.Tags))
 	for _, t := range it.Tags {
 		tags = append(tags, map[string]any{"name": t, "timestamp": tagStamp})
 	}
+
 	fileType := map[Kind]string{PDF: "pdf", EPUB: "epub", Notebook: "notebook", Template: "notebook"}[it.Kind]
+
 	pages := make([]string, 0, it.Pages)
 	for p := range it.Pages {
 		pages = append(pages, fmt.Sprintf("page-%d", p))
 	}
+
 	out, err := json.Marshal(map[string]any{
 		"fileType":      fileType,
 		"formatVersion": 1,
@@ -218,13 +251,16 @@ func content(tb testing.TB, it Item) []byte {
 	if err != nil {
 		tb.Fatal(err)
 	}
+
 	return out
 }
 
+// orDefault returns body, or placeholder when body is empty.
 func orDefault(body []byte, placeholder string) []byte {
 	if len(body) > 0 {
 		return body
 	}
+
 	return []byte(placeholder)
 }
 
@@ -233,10 +269,12 @@ func (c *Cloud) Records(tb testing.TB) []rmcloud.Entry {
 	tb.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	root, err := rmcloud.Parse(string(c.blobs[c.rootHash]))
 	if err != nil {
 		tb.Fatalf("clouddouble: the root does not parse: %v", err)
 	}
+
 	return root.Entries
 }
 
@@ -244,45 +282,55 @@ func (c *Cloud) Records(tb testing.TB) []rmcloud.Entry {
 // does not hold it.
 func (c *Cloud) Files(tb testing.TB, id string) []rmcloud.Entry {
 	tb.Helper()
+
 	for _, rec := range c.Records(tb) {
 		if rec.DocumentID != id {
 			continue
 		}
+
 		body, ok := c.Blob(rec.Hash)
 		if !ok {
 			tb.Fatalf("clouddouble: the index of %s is not stored", id)
 		}
+
 		index, err := rmcloud.Parse(string(body))
 		if err != nil {
 			tb.Fatalf("clouddouble: the index of %s does not parse: %v", id, err)
 		}
+
 		return index.Entries
 	}
+
 	return nil
 }
 
 // File returns the bytes of the file of item id whose record name is name.
 func (c *Cloud) File(tb testing.TB, id, name string) ([]byte, bool) {
 	tb.Helper()
+
 	for _, f := range c.Files(tb, id) {
 		if f.DocumentID == name {
 			return c.Blob(f.Hash)
 		}
 	}
+
 	return nil, false
 }
 
 // Metadata decodes the current .metadata of item id, or nil.
 func (c *Cloud) Metadata(tb testing.TB, id string) map[string]any {
 	tb.Helper()
+
 	body, ok := c.File(tb, id, id+".metadata")
 	if !ok {
 		return nil
 	}
+
 	var m map[string]any
 	if err := json.Unmarshal(body, &m); err != nil {
 		tb.Fatalf("clouddouble: the metadata of %s does not decode: %v", id, err)
 	}
+
 	return m
 }
 
@@ -293,24 +341,30 @@ func (c *Cloud) Replace(tb testing.TB, items ...Item) {
 	tb.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	root, err := rmcloud.Parse(string(c.blobs[c.rootHash]))
 	if err != nil {
 		tb.Fatalf("clouddouble: the root does not parse: %v", err)
 	}
+
 	entries := root.Entries
+
 	for _, it := range items {
 		it.Pages = max(it.Pages, len(it.PageBodies))
 		entry := c.seedItem(tb, it)
 		found := false
+
 		for i := range entries {
 			if entries[i].DocumentID == it.ID {
 				entries[i], found = entry, true
 			}
 		}
+
 		if !found {
 			entries = append(entries, entry)
 		}
 	}
+
 	c.rootHash = c.put([]byte(rmcloud.SerializeRoot(entries)))
 	c.generation++
 }
@@ -321,16 +375,19 @@ func (c *Cloud) Remove(tb testing.TB, ids ...string) {
 	tb.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	root, err := rmcloud.Parse(string(c.blobs[c.rootHash]))
 	if err != nil {
 		tb.Fatalf("clouddouble: the root does not parse: %v", err)
 	}
+
 	entries := root.Entries[:0:0]
 	for _, e := range root.Entries {
 		if !slices.Contains(ids, e.DocumentID) {
 			entries = append(entries, e)
 		}
 	}
+
 	c.rootHash = c.put([]byte(rmcloud.SerializeRoot(entries)))
 	c.generation++
 }

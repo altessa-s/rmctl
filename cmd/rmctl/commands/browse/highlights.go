@@ -5,6 +5,7 @@
 package browse
 
 import (
+	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
@@ -29,6 +30,7 @@ type highlightsFlags struct {
 // notesTreeFlags are the flags for a folder alone.
 var notesTreeFlags = []string{"output", "all", "all-docs", "incremental", "prune", "jobs"} //nolint:gochecknoglobals // a fixed list
 
+// newHighlights builds the highlights command, which prints the highlights of a document.
 func newHighlights(env *cliutil.Env) *cobra.Command {
 	f := highlightsFlags{note: true}
 	cmd := &cobra.Command{
@@ -100,29 +102,36 @@ func newHighlights(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			f.policy = policy
+
 			link, err := domain.ParsePageLink(f.pdfLink)
 			if err != nil {
 				return cliutil.Usagef("highlights: --pdf-link: %v", err)
 			}
+
 			if !cliutil.LocalArchive(args[0]) {
 				n, nerr := cliutil.Need(cmd, env, func(s cliutil.Services) port.Notes { return s.Notes })
 				if nerr != nil {
 					return nerr
 				}
+
 				folder, ferr := n.Folder(cmd.Context(), args[0])
 				if ferr != nil {
 					return cliutil.PagesErr(cmd.Name(), ferr)
 				}
+
 				if folder {
 					return f.writeTree(cmd, env, n, args[0])
 				}
 			}
+
 			for _, name := range notesTreeFlags {
 				if cmd.Flags().Changed(name) {
 					return cliutil.Usagef("highlights: --%s is for a folder; a document's highlights are printed", name)
 				}
 			}
+
 			return f.print(cmd, env, args[0], link)
 		},
 	}
@@ -134,7 +143,8 @@ func newHighlights(env *cliutil.Env) *cobra.Command {
 	fl.BoolVar(&f.tree.AllDocs, "all-docs", false, "with a folder: write a note for every document, highlights or not")
 	fl.BoolVar(&f.tree.Incremental, "incremental", false, "with a folder: skip a document whose note is there, written from it as it is with these options")
 	fl.BoolVar(&f.tree.Prune, "prune", false, "with a folder: move the notes of documents no longer below it into .rmctl-removed")
-	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, "with a folder: documents at a time (0: the default)")
+	fl.IntVarP(&f.tree.Jobs, "jobs", "j", 0, fmt.Sprintf("with a folder: documents at a time (0: the default, %d)", port.DefaultJobs))
+
 	return cmd
 }
 
@@ -144,22 +154,28 @@ func (f *highlightsFlags) print(cmd *cobra.Command, env *cliutil.Env, query stri
 	if format, err := f.resolved(cmd, env); err == nil && format != formatNote && !link.IsZero() {
 		return cliutil.Usagef("highlights: --pdf-link is for a note: add --format note")
 	}
+
 	docs, format, local, err := f.load(cmd, env, query)
 	if err != nil {
 		return err
 	}
+
 	out := cmd.OutOrStdout()
 	if format == formatJSON {
 		return writeJSON(out, docs, local, highlightsView)
 	}
+
 	if format == formatNote && len(docs) > 1 {
 		return cliutil.Usagef("highlights: %s holds %d documents and a note is of one: --format markdown writes them all", query, len(docs))
 	}
+
 	for i, doc := range docs {
 		if domain.Highlights(doc.Pages) == 0 {
 			cliutil.Notef(cmd.ErrOrStderr(), "%s has no highlights", doc.Item.Name)
 		}
+
 		var text string
+
 		switch format {
 		case formatNote:
 			rel := strings.TrimSuffix(domain.DerivedFileName(doc.Item.Name, "md"), ".md")
@@ -169,13 +185,16 @@ func (f *highlightsFlags) print(cmd *cobra.Command, env *cliutil.Env, query stri
 		default:
 			text = HighlightsText(doc.Pages)
 		}
+
 		if err := heading(out, docs, i, format); err != nil {
 			return err
 		}
+
 		if _, err := io.WriteString(out, text); err != nil {
 			return err
 		}
 	}
+
 	return nil
 }
 
@@ -192,27 +211,34 @@ func (f *highlightsFlags) writeTree(cmd *cobra.Command, env *cliutil.Env, n port
 	case strings.EqualFold(filepath.Ext(f.dest), ".md"):
 		return cliutil.Usagef("highlights: %s is a folder: -o names the directory its notes go into, not a file such as %s", query, f.dest)
 	}
+
 	report, err := n.NotesTree(cmd.Context(), query, f.dest, port.NoteOptions{PDFLink: f.pdfLink, Unreadable: f.policy}, f.tree)
 	if err != nil && (len(report.Documents) == 0 || cmd.Context().Err() != nil) {
 		return cliutil.PagesErr("highlights", err)
 	}
+
 	w := cmd.ErrOrStderr()
 	for _, d := range report.Documents {
 		warnUnreadable(w, d.LibraryPath, d.Diagnostics)
 	}
+
 	if len(report.Moved) > 0 {
 		cliutil.Notef(w, "%d notes of documents no longer below %s were moved into %s", len(report.Moved), query, domain.NotesRemovedDir)
 	}
+
 	if len(report.Left) > 0 {
 		cliutil.Notef(w, "%d notes of documents no longer below %s were left where they are; --prune moves them into %s",
 			len(report.Left), query, domain.NotesRemovedDir)
 	}
+
 	if len(report.Documents) == 0 && !env.JSON(cmd) {
 		cliutil.Notef(w, "no document below %s", query)
 	}
+
 	if eerr := env.Emit(cmd, notesResult(report)); eerr != nil {
 		return eerr
 	}
+
 	return cliutil.PagesErr("highlights", err)
 }
 
@@ -254,21 +280,26 @@ func notesResult(r port.NotesTreeReport) output.Result {
 		{Title: "highlights", Role: output.RoleCount},
 		{Title: "error", Role: output.RoleText},
 	}}
+
 	for _, d := range r.Documents {
 		dv := noteView{
 			Path: d.Path, Document: d.LibraryPath, ID: string(d.Document.ID), Status: string(d.Status),
 			Highlights: d.Highlights, pageCounts: counts(d.Diagnostics),
 		}
+
 		count := output.Text("")
 		if d.Status == port.NoteWritten {
 			count = output.Count(d.Highlights)
 		}
+
 		if d.Err != nil {
 			dv.Error = d.Err.Error()
 		}
+
 		v.Documents = append(v.Documents, dv)
 		t.Rows = append(t.Rows, []output.Cell{output.Text(dv.Status), output.Path(dv.Path), output.Path(dv.Document), count, output.Text(dv.Error)})
 	}
+
 	total := output.Record{Fields: []output.Field{
 		{Key: "dir", Value: output.Path(r.Dir)},
 		{Key: "documents", Value: output.Count(len(r.Documents))},
@@ -279,5 +310,6 @@ func notesResult(r port.NotesTreeReport) output.Result {
 		{Key: "moved", Value: output.Count(len(r.Moved))},
 		{Key: "left", Value: output.Count(len(r.Left))},
 	}}
+
 	return output.Result{JSON: v, Doc: output.Doc{t, total}}
 }

@@ -21,6 +21,7 @@ import (
 // defaultLogLines is how many lines mirror service logs prints.
 const defaultLogLines = 50
 
+// newService builds the service command group.
 func newService(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "service",
@@ -49,23 +50,31 @@ func newService(env *cliutil.Env) *cobra.Command {
 		cliutil.WithAccess(newServiceAction(env, "status", "Say whether the mirror service is installed and running", status), cliutil.AccessOffline),
 		cliutil.WithAccess(newLogs(env), cliutil.AccessOffline),
 	)
+
 	return cmd
 }
 
+// service returns the mirror service of the command.
 func service(cmd *cobra.Command, env *cliutil.Env) (port.MirrorService, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.MirrorService { return s.MirrorService })
 }
 
+// install installs the background service.
 func install(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Install(ctx)
 }
+
+// uninstall removes the background service.
 func uninstall(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Uninstall(ctx)
 }
+
+// status reports the state of the background service.
 func status(ctx context.Context, s port.MirrorService) (port.ServiceInfo, error) {
 	return s.Status(ctx)
 }
 
+// newServiceAction builds a service subcommand that runs do and prints what it returns.
 func newServiceAction(env *cliutil.Env, use, short string, do func(context.Context, port.MirrorService) (port.ServiceInfo, error)) *cobra.Command {
 	return &cobra.Command{
 		Use:          use,
@@ -77,13 +86,16 @@ func newServiceAction(env *cliutil.Env, use, short string, do func(context.Conte
 			if err != nil {
 				return err
 			}
+
 			info, err := do(cmd.Context(), s)
 			if err != nil {
 				return fmt.Errorf("mirror service %s: %w", use, err)
 			}
+
 			for _, n := range info.Notes {
 				cliutil.Notef(cmd.ErrOrStderr(), "%s", n)
 			}
+
 			return env.Emit(cmd, serviceAnswer(info))
 		},
 	}
@@ -100,11 +112,13 @@ type serviceView struct {
 	Notes     []string `json:"notes"`
 }
 
+// serviceAnswer converts the information of the service into the result to print.
 func serviceAnswer(i port.ServiceInfo) output.Result {
 	notes := i.Notes
 	if notes == nil {
 		notes = []string{}
 	}
+
 	return output.Fields(serviceView{
 		Manager: i.Manager, Name: i.Name, File: i.File, Installed: i.Installed, Running: i.Running, Log: i.Log, Notes: notes,
 	},
@@ -116,9 +130,13 @@ func serviceAnswer(i port.ServiceInfo) output.Result {
 		output.Field{Key: "log", Value: output.Path(i.Log)})
 }
 
+// newLogs builds the logs command, which prints the log of the service.
 func newLogs(env *cliutil.Env) *cobra.Command {
-	var lines int
-	var follow bool
+	var (
+		lines  int
+		follow bool
+	)
+
 	cmd := &cobra.Command{
 		Use:   "logs [-n N] [-f]",
 		Short: "Print the mirror service's log",
@@ -132,38 +150,49 @@ func newLogs(env *cliutil.Env) *cobra.Command {
 			if lines < 1 {
 				return cliutil.Usagef("%s: -n is 1 or more", cmd.CommandPath())
 			}
+
 			s, err := service(cmd, env)
 			if err != nil {
 				return err
 			}
+
 			if !follow {
 				var got []string
+
 				if err = s.Log(cmd.Context(), lines, false, func(l string) { got = append(got, l) }); err != nil {
 					return fmt.Errorf("mirror service logs: %w", err)
 				}
+
 				text := strings.Join(got, "\n")
 				if text != "" {
 					text += "\n"
 				}
+
 				if got == nil {
 					got = []string{}
 				}
+
 				return env.Emit(cmd, output.Result{JSON: struct {
 					Lines []string `json:"lines"`
 				}{got}, Doc: output.Doc{output.Body{Text: text}}})
 			}
+
 			out := cmd.OutOrStdout()
+
 			err = s.Log(cmd.Context(), lines, true, func(l string) { _, _ = io.WriteString(out, l+"\n") }) //nolint:errcheck // a closed pipe ends the next write too
 			if cmd.Context().Err() != nil {
 				return context.Cause(cmd.Context())
 			}
+
 			if err != nil {
 				return fmt.Errorf("mirror service logs: %w", err)
 			}
+
 			return nil
 		},
 	}
 	cmd.Flags().IntVarP(&lines, "lines", "n", defaultLogLines, "how many of the last lines")
 	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "print the lines written after them too, until Ctrl-C")
+
 	return cmd
 }

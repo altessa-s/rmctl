@@ -1,0 +1,16 @@
+[Unit]
+Description=rmctl mirror: local folders kept in step with the reMarkable cloud
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart="/opt/My Apps/rmctl" "mirror" "run" "--service"
+Environment="RMCTL_CONFIG_DIR=/data/<config> & 100%%"
+Environment="RMCTL_PROFILE=work"
+Environment="RMCTL_SECRETS=file"
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

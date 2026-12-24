@@ -7,6 +7,7 @@ package autostart_test
 import (
 	"encoding/binary"
 	"encoding/xml"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf16"
@@ -26,7 +27,9 @@ var spec = port.ServiceSpec{ //nolint:gochecknoglobals // a fixed test value
 // environment, at load and again after a failure.
 func TestLaunchAgent(t *testing.T) {
 	t.Parallel()
+
 	data := autostart.LaunchAgent(spec, "/logs/out")
+
 	var plist struct {
 		Dict struct {
 			Inner []string `xml:",any"`
@@ -35,6 +38,7 @@ func TestLaunchAgent(t *testing.T) {
 	if err := xml.Unmarshal(data, &plist); err != nil {
 		t.Fatalf("%v\n%s", err, data)
 	}
+
 	text := string(data)
 	for _, want := range []string{
 		"<key>Label</key>\n\t<string>io.altessa.rmctl.mirror</string>",
@@ -48,6 +52,7 @@ func TestLaunchAgent(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
 	}
+
 	if strings.Contains(string(autostart.LaunchAgent(port.ServiceSpec{Program: "/r"}, "/o")), "EnvironmentVariables") {
 		t.Error("an empty environment was written")
 	}
@@ -57,6 +62,7 @@ func TestLaunchAgent(t *testing.T) {
 // them.
 func TestSystemdUnit(t *testing.T) {
 	t.Parallel()
+
 	text := string(autostart.SystemdUnit(spec))
 	for _, want := range []string{
 		`ExecStart="/Users/me/My Apps/rmctl" "mirror" "run" "--service"`,
@@ -69,6 +75,7 @@ func TestSystemdUnit(t *testing.T) {
 			t.Errorf("missing %q in\n%s", want, text)
 		}
 	}
+
 	odd := string(autostart.SystemdUnit(port.ServiceSpec{Program: `/a"b\c$d`, Env: map[string]string{"RMCTL_CONFIG_DIR": `/x$y"z`}}))
 	if !strings.Contains(odd, `ExecStart="/a\"b\\c$$d"`) {
 		t.Error(odd)
@@ -83,14 +90,17 @@ func TestSystemdUnit(t *testing.T) {
 // console at the user's logon, hidden, and restarts it on failure.
 func TestTaskXML(t *testing.T) {
 	t.Parallel()
+
 	data := autostart.TaskXML(port.ServiceSpec{Program: `C:\Program Files\rmctl\rmctl.exe`, Args: []string{"mirror", "run", "--service"}}, `PC\me`)
 	if len(data)%2 != 0 || binary.LittleEndian.Uint16(data) != 0xfeff {
 		t.Fatal("no UTF-16 byte order mark")
 	}
+
 	units := make([]uint16, 0, len(data)/2)
 	for i := 2; i < len(data); i += 2 {
 		units = append(units, binary.LittleEndian.Uint16(data[i:]))
 	}
+
 	text := string(utf16.Decode(units))
 	for _, want := range []string{
 		`<?xml version="1.0" encoding="UTF-16"?>`,
@@ -114,8 +124,11 @@ func TestTaskXML(t *testing.T) {
 	}
 }
 
+// TestWindowsQuote pins the quoting of command-line arguments for Task Scheduler: bare words stay,
+// spaces, quotes, empty strings and trailing backslashes are escaped.
 func TestWindowsQuote(t *testing.T) {
 	t.Parallel()
+
 	for in, want := range map[string]string{
 		"plain":            "plain",
 		"":                 `""`,
@@ -130,11 +143,14 @@ func TestWindowsQuote(t *testing.T) {
 	}
 }
 
+// TestStableExecutable pins that a Homebrew Cellar path of rmctl maps to the stable opt path only
+// when that path exists, and any other path is left as it is.
 func TestStableExecutable(t *testing.T) {
 	t.Parallel()
-	there := func(p string) bool { return p == "/opt/homebrew/opt/rmctl/bin/rmctl" }
+
+	there := func(p string) bool { return p == filepath.FromSlash("/opt/homebrew/opt/rmctl/bin/rmctl") }
 	for in, want := range map[string]string{
-		"/opt/homebrew/Cellar/rmctl/1.2.3/bin/rmctl":          "/opt/homebrew/opt/rmctl/bin/rmctl",
+		"/opt/homebrew/Cellar/rmctl/1.2.3/bin/rmctl":          filepath.FromSlash("/opt/homebrew/opt/rmctl/bin/rmctl"),
 		"/opt/homebrew/Cellar/rmctl-lite/1.2.3/bin/rmctl":     "/opt/homebrew/Cellar/rmctl-lite/1.2.3/bin/rmctl",
 		"/home/linuxbrew/.linuxbrew/Cellar/rmctl/1/libexec/x": "/home/linuxbrew/.linuxbrew/Cellar/rmctl/1/libexec/x",
 		"/usr/local/bin/rmctl":                                "/usr/local/bin/rmctl",

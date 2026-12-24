@@ -43,6 +43,7 @@ type placed struct {
 	meta  domain.Metadata
 }
 
+// placement says where an imported document goes.
 type placement struct {
 	from, id, parent domain.ItemID
 }
@@ -64,51 +65,65 @@ func (s *Service) Import(ctx context.Context, local, dest string) (_ []port.Impo
 			err = errors.Join(err, fmt.Errorf("remove the staging directory %s: %w", stage, rerr))
 		}
 	}()
+
 	docs, err := s.readArchive(ctx, local, stage)
 	if err != nil {
 		return nil, err
 	}
+
 	tree, _, err := s.lib.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	parent, err := destination(tree, dest)
 	if err != nil {
 		return nil, err
 	}
+
 	uploaded := map[placement]placed{}
 	chosen := map[domain.ItemID]domain.ItemID{}
+
 	var result []port.ImportedDocument
+
 	_, err = s.lib.Commit(ctx, func(ctx context.Context, tree *domain.Tree, state port.RootState) ([]domain.Record, error) {
 		target := parent
 		if checkDestination(tree, parent, domain.RootID) != nil {
 			target = domain.RootID
 		}
+
 		taken := make(map[domain.ItemID]bool, len(state.Records)+len(docs))
 		for _, rec := range state.Records {
 			taken[rec.ID] = true
 		}
+
 		records := slices.Clone(state.Records)
 		result = result[:0]
+
 		for _, d := range docs {
 			id := s.identifier(d.id, chosen, taken)
 			key := placement{from: d.id, id: id, parent: target}
+
 			p, ok := uploaded[key]
 			if !ok {
 				var perr error
 				if p, perr = s.place(ctx, d, id, target); perr != nil {
 					return nil, perr
 				}
+
 				uploaded[key] = p
 			}
+
 			records = append(records, p.rec)
 			result = append(result, port.ImportedDocument{Item: domain.NewItem(p.rec, p.files, p.meta, d.tags), From: d.id})
 		}
+
 		return records, nil
 	})
 	if err != nil {
 		return nil, err
 	}
+
 	return result, nil
 }
 
@@ -122,10 +137,12 @@ func (s *Service) PlanImport(ctx context.Context, local, dest string) ([]port.Im
 	if err != nil {
 		return nil, err
 	}
+
 	tree, state, err := s.lib.Load(ctx)
 	if err != nil {
 		return nil, err
 	}
+
 	parent, err := destination(tree, dest)
 	if err != nil {
 		return nil, err
@@ -136,19 +153,36 @@ func (s *Service) PlanImport(ctx context.Context, local, dest string) ([]port.Im
 	for _, rec := range state.Records {
 		taken[rec.ID] = true
 	}
+
 	chosen := map[domain.ItemID]domain.ItemID{}
+
 	result := make([]port.ImportedDocument, 0, len(docs))
 	for _, d := range docs {
 		id := s.identifier(d.id, chosen, taken)
+
 		files := make([]domain.File, len(d.files))
-		for i, f := range d.files {
-			name, _ := domain.RenameRecord(f.name, d.id, id)
+		for i, name := range renamedFiles(d, id) {
 			files[i] = domain.File{Name: name, Size: d.sizes[i]}
 		}
+
 		meta := d.meta.ImportedUnder(parent)
 		result = append(result, port.ImportedDocument{Item: domain.NewItem(domain.Record{ID: id}, files, meta, d.tags), From: d.id})
 	}
+
 	return result, nil
+}
+
+// renamedFiles returns the names of d's files, in order, filed under id
+// instead of d.id. The bool RenameRecord returns is not checked: document
+// admits only files whose names are records of d.id, so every name is
+// renamed.
+func renamedFiles(d archived, id domain.ItemID) []string {
+	names := make([]string, len(d.files))
+	for i, f := range d.files {
+		names[i], _ = domain.RenameRecord(f.name, d.id, id)
+	}
+
+	return names
 }
 
 // identifier is the identifier document from goes in under: its own while
@@ -161,9 +195,12 @@ func (s *Service) identifier(from domain.ItemID, chosen map[domain.ItemID]domain
 		for id == "" || taken[id] {
 			id = s.ids.NewID()
 		}
+
 		chosen[from] = id
 	}
+
 	taken[id] = true
+
 	return id
 }
 
@@ -173,25 +210,32 @@ func (s *Service) place(ctx context.Context, d archived, id, parent domain.ItemI
 	return s.placeProgress(ctx, d, id, parent, nil)
 }
 
+// placeProgress places d under parent as id and reports progress.
 func (s *Service) placeProgress(ctx context.Context, d archived, id, parent domain.ItemID, progress port.Progress) (placed, error) {
 	meta := d.meta.ImportedUnder(parent)
+
+	names := renamedFiles(d, id)
+
 	list := make([]named, len(d.files))
 	for i, f := range d.files {
-		name, _ := domain.RenameRecord(f.name, d.id, id)
-		n := named{name: name, body: f.body, path: f.path}
+		n := named{name: names[i], body: f.body, path: f.path}
 		if f.name == string(d.id)+".metadata" {
 			n.body, n.path = meta.Bytes(), ""
 		}
+
 		list[i] = n
 	}
+
 	files, err := s.uploadAllProgress(ctx, list, progress)
 	if err != nil {
 		return placed{}, err
 	}
+
 	rec, err := s.docs.PutIndex(ctx, id, files)
 	if err != nil {
 		return placed{}, err
 	}
+
 	return placed{rec: rec, files: files, meta: meta}, nil
 }
 
@@ -206,17 +250,22 @@ func (s *Service) readArchive(ctx context.Context, local, stage string) ([]archi
 		return nil, err
 	}
 	defer func() { _ = arc.Close() }()
+
 	entries := arc.Entries()
+
 	groups := domain.GroupArchive(entries)
 	if len(groups) == 0 {
 		return nil, fmt.Errorf("%s: %w", local, ErrEmptyArchive)
 	}
+
 	keep := sidecar
 	if stage != "" {
 		keep = nil
 	}
+
 	bodies := map[string][]byte{}
 	staged := map[string]string{}
+
 	err = arc.Read(keep, func(e domain.ArchiveEntry, data []byte) error {
 		if sidecar(e) {
 			bodies[e.Name] = bytes.Clone(data)
@@ -226,6 +275,7 @@ func (s *Service) readArchive(ctx context.Context, local, stage string) ([]archi
 		// named by its count instead.
 		path := filepath.Join(stage, strconv.Itoa(len(staged)))
 		staged[e.Name] = path
+
 		return s.files.Produce(ctx, path, func(w io.Writer) error {
 			_, werr := w.Write(data)
 			return werr
@@ -234,14 +284,17 @@ func (s *Service) readArchive(ctx context.Context, local, stage string) ([]archi
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", local, err)
 	}
+
 	docs := make([]archived, 0, len(groups))
 	for _, g := range groups {
 		d, err := document(g, bodies, staged)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", local, err)
 		}
+
 		docs = append(docs, d)
 	}
+
 	return docs, nil
 }
 
@@ -256,27 +309,41 @@ func document(g domain.ArchiveDocument, bodies map[string][]byte, staged map[str
 	if g.ID == "" {
 		return archived{}, fmt.Errorf("%q belongs to no document: %w", g.Entries[0].Name, ErrNotADocument)
 	}
+
 	d := archived{id: g.ID}
 	for _, e := range g.Entries {
+		// A name that is the identifier alone, with no dot or slash after
+		// it, is no record of the document: it could not go in under
+		// another identifier.
+		if _, ok := domain.RenameRecord(e.Name, g.ID, g.ID); !ok {
+			return archived{}, fmt.Errorf("%q is not a record of %s: %w", e.Name, g.ID, ErrNotADocument)
+		}
+
 		d.files = append(d.files, named{name: e.Name, body: bodies[e.Name], path: staged[e.Name]})
 		d.sizes = append(d.sizes, e.Size)
 	}
+
 	raw, ok := bodies[string(g.ID)+".metadata"]
 	if !ok {
 		return archived{}, fmt.Errorf("%s has no .metadata: %w", g.ID, ErrNotADocument)
 	}
+
 	meta, err := domain.ParseMetadata(raw)
 	if err != nil {
 		return archived{}, fmt.Errorf("%s: %w", g.ID, err)
 	}
+
 	if meta.Type() == domain.TypeCollection {
 		return archived{}, fmt.Errorf("%s is a folder: %w", meta.VisibleName(), ErrNotADocument)
 	}
+
 	content, ok := bodies[string(g.ID)+".content"]
 	if !ok {
 		return archived{}, fmt.Errorf("%s has no .content: %w", meta.VisibleName(), ErrNotADocument)
 	}
+
 	d.meta = meta
 	d.tags = domain.ContentTags(content)
+
 	return d, nil
 }

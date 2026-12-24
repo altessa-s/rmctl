@@ -30,22 +30,28 @@ func ExportPlan(tree *domain.Tree, queries []string) ([]domain.Item, string, err
 	if len(queries) == 0 {
 		return nil, "", domain.ErrEmptyName
 	}
+
 	var docs []domain.Item
+
 	seen := map[domain.ItemID]bool{}
 	add := func(it domain.Item) {
 		if it.Kind.IsFolder() || seen[it.ID] {
 			return
 		}
+
 		seen[it.ID] = true
 		docs = append(docs, it)
 	}
 	name := defaultExportName
+
 	for _, q := range queries {
 		it, found, err := tree.Resolve(q, true)
 		if err != nil {
 			return nil, "", fmt.Errorf("%s: %w", q, err)
 		}
+
 		folder := domain.RootID
+
 		switch {
 		case found && !it.Kind.IsFolder():
 			add(it)
@@ -60,13 +66,16 @@ func ExportPlan(tree *domain.Tree, queries []string) ([]domain.Item, string, err
 				}
 			}
 		}
+
 		if len(queries) == 1 && found {
 			name = it.Name
 		}
 	}
+
 	if len(docs) == 0 {
 		return nil, "", ErrNothingToExport
 	}
+
 	return docs, name, nil
 }
 
@@ -75,10 +84,12 @@ func below(tree *domain.Tree, folder domain.ItemID) []domain.Item {
 	if folder != domain.RootID {
 		return tree.Descendants(folder)
 	}
+
 	var out []domain.Item
 	for _, top := range tree.Children(domain.RootID, true) {
 		out = append(out, top)
 		out = append(out, tree.Descendants(top.ID)...)
 	}
+
 	return out
 }

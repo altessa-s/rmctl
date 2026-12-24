@@ -34,6 +34,7 @@ func Commands(env *cliutil.Env) []*cobra.Command {
 	}
 }
 
+// writer returns the write service of the command.
 func writer(cmd *cobra.Command, env *cliutil.Env) (port.Writer, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Writer { return s.Writer })
 }
@@ -43,8 +44,10 @@ func printItems(cmd *cobra.Command, env *cliutil.Env, items ...domain.Item) erro
 	return env.Emit(cmd, cliutil.Items(nil, items, false))
 }
 
+// newMkdir builds the mkdir command, which creates a folder.
 func newMkdir(env *cliutil.Env) *cobra.Command {
 	var parents bool
+
 	cmd := &cobra.Command{
 		Use:     "mkdir <path>",
 		GroupID: GroupID,
@@ -65,20 +68,25 @@ func newMkdir(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Create the folder %s?", args[0])); err != nil {
 				return err
 			}
+
 			it, err := w.Mkdir(cmd.Context(), args[0], parents)
 			if err != nil {
 				return fmt.Errorf("mkdir: %w", err)
 			}
+
 			return printItems(cmd, env, it)
 		},
 	}
 	cmd.Flags().BoolVarP(&parents, "parents", "p", false, "create missing folders above it")
+
 	return cmd
 }
 
+// newMv builds the mv command, which moves or renames items.
 func newMv(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "mv <src> <dst>",
@@ -102,13 +110,16 @@ func newMv(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Move %s to %s?", args[0], args[1])); err != nil {
 				return err
 			}
+
 			it, err := w.Move(cmd.Context(), args[0], args[1])
 			if err != nil {
 				return fmt.Errorf("mv: %w", err)
 			}
+
 			return printItems(cmd, env, it)
 		},
 	}
@@ -129,6 +140,7 @@ type batchSpec struct {
 // folder it goes to.
 func completeMove(env *cliutil.Env) cobra.CompletionFunc {
 	src, dst := cliutil.CompleteRemote(env, false), cliutil.CompleteRemote(env, true)
+
 	return func(cmd *cobra.Command, args []string, word string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		switch len(args) {
 		case 0:
@@ -141,6 +153,7 @@ func completeMove(env *cliutil.Env) cobra.CompletionFunc {
 	}
 }
 
+// trashSpec returns the batch spec of the trash command.
 func trashSpec() batchSpec {
 	return batchSpec{
 		use:   "trash <path|id>...",
@@ -157,8 +170,10 @@ func trashSpec() batchSpec {
 	}
 }
 
+// restoreSpec returns the batch spec of the restore command.
 func restoreSpec() batchSpec {
 	var dest string
+
 	return batchSpec{
 		use:   "restore <path|id>... [--to <folder>]",
 		short: "Restore items from the trash",
@@ -180,8 +195,10 @@ func restoreSpec() batchSpec {
 	}
 }
 
+// newBatch builds a command that applies spec to every item named on the command line.
 func newBatch(env *cliutil.Env, spec batchSpec) *cobra.Command {
 	name := strings.Fields(spec.use)[0]
+
 	cmd := &cobra.Command{
 		Use:               spec.use,
 		GroupID:           GroupID,
@@ -196,29 +213,36 @@ func newBatch(env *cliutil.Env, spec batchSpec) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf(spec.verb, describe(args))); err != nil {
 				return err
 			}
+
 			items, err := spec.run(w, cmd.Context(), args)
 			if err != nil {
 				return fmt.Errorf("%s: %w", name, err)
 			}
+
 			return printItems(cmd, env, items...)
 		},
 	}
 	if spec.flags != nil {
 		spec.flags(cmd, env)
 	}
+
 	return cmd
 }
 
+// describe returns queries as text for a question or a message.
 func describe(queries []string) string {
 	if len(queries) == 1 {
 		return queries[0]
 	}
+
 	return fmt.Sprintf("%d items", len(queries))
 }
 
+// newRm builds the rm command, which deletes items for good.
 func newRm(env *cliutil.Env) *cobra.Command {
 	return &cobra.Command{
 		Use:     "rm <path|id>...",
@@ -241,18 +265,22 @@ func newRm(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			question := fmt.Sprintf("Delete %s for good?", describe(args))
 			if n, ok := countWithDescendants(cmd, env, args); ok {
 				question = fmt.Sprintf("Delete %s for good — %d items with everything below them? This cannot be undone.",
 					describe(args), n)
 			}
+
 			if err = cliutil.Confirm(cmd, env, question); err != nil {
 				return err
 			}
+
 			items, err := w.Remove(cmd.Context(), args)
 			if err != nil {
 				return fmt.Errorf("rm: %w", err)
 			}
+
 			return printItems(cmd, env, items...)
 		},
 	}
@@ -265,26 +293,33 @@ func countWithDescendants(cmd *cobra.Command, env *cliutil.Env, queries []string
 	if err != nil || svc.Browser == nil {
 		return 0, false
 	}
+
 	tree, err := svc.Browser.Tree(cmd.Context())
 	if err != nil {
 		return 0, false
 	}
+
 	seen := map[domain.ItemID]bool{}
+
 	for _, q := range queries {
 		it, found, err := tree.Resolve(q, true)
 		if err != nil || !found {
 			return 0, false
 		}
+
 		seen[it.ID] = true
 		for _, d := range tree.Descendants(it.ID) {
 			seen[d.ID] = true
 		}
 	}
+
 	return len(seen), true
 }
 
+// newMput builds the mput command, which uploads several files.
 func newMput(env *cliutil.Env) *cobra.Command {
 	var opts port.UploadOptions
+
 	cmd := &cobra.Command{
 		Use:     "mput <dir> [folder]",
 		GroupID: GroupID,
@@ -306,24 +341,31 @@ func newMput(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			dest := "/"
 			if len(args) == withDest {
 				dest = args[1]
 			}
+
 			if err = cliutil.Confirm(cmd, env, fmt.Sprintf("Upload the documents below %s into %s?", args[0], dest)); err != nil {
 				return err
 			}
+
 			progress, done := cliutil.Transfer(env.ProgressStreams(cmd), "uploading")
 			opts.Progress = progress
 			report, err := w.Upload(cmd.Context(), args[0], dest, opts)
+
 			done()
+
 			if err != nil {
 				return fmt.Errorf("mput: %w", err)
 			}
+
 			return env.Emit(cmd, cliutil.Report(report))
 		},
 	}
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "transfers at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("transfers at a time (0: the default, %d)", port.DefaultJobs))
 	cmd.Flags().BoolVar(&opts.Incremental, "incremental", false, "skip documents the folder already holds by name")
+
 	return cmd
 }

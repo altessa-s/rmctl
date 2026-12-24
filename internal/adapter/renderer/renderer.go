@@ -47,6 +47,7 @@ var _ port.Renderer = (*Renderer)(nil)
 // New returns the renderer.
 func New() *Renderer { return &Renderer{} }
 
+// fonts returns the fonts of the renderer, loading them on first use.
 func (r *Renderer) fonts() (*rmrender.Fonts, error) {
 	r.once.Do(func() { r.fontSet, r.fontErr = rmrender.NewFonts(fonts.FS) })
 	return r.fontSet, r.fontErr
@@ -56,9 +57,11 @@ func (r *Renderer) fonts() (*rmrender.Fonts, error) {
 // also prevent a later drawing from loading fonts into a closed profile.
 func (r *Renderer) Close() error {
 	r.once.Do(func() { r.fontErr = fs.ErrClosed })
+
 	if r.fontSet != nil {
 		return r.fontSet.Close()
 	}
+
 	return nil
 }
 
@@ -75,10 +78,12 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 	if err != nil {
 		return port.RenderReport{}, fmt.Errorf("load the fonts: %w", err)
 	}
+
 	doc, err := rmrender.OpenDocument(archive, &rmrender.DocumentOptions{ID: string(id)})
 	if err != nil {
 		return port.RenderReport{}, fmt.Errorf("open the document: %w", err)
 	}
+
 	defer func() { _ = doc.Close() }()
 
 	// Comparing names in memory is safe even when an entry is unsuitable as a local path.
@@ -91,38 +96,48 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 	if opts.NoTemplates {
 		o.Templates = rmrender.NoTemplates()
 	}
+
 	if opts.Page > 0 {
 		if opts.Progress != nil {
 			opts.Progress(0, 1)
 		}
+
 		if opts.Page > doc.Len() {
 			return port.RenderReport{}, fmt.Errorf("page %d of %d: %w", opts.Page, doc.Len(), domain.ErrNoSuchPage)
 		}
 		// The page drawn alone has no report: CheckPage says whether it is
 		// one the option drew in its own way.
 		stand := 0
+
 		if cerr := doc.CheckPage(opts.Page - 1); cerr != nil {
 			if o.Unreadable == rmrender.UnreadableStrict || !unreadablePage(cerr) {
 				return port.RenderReport{}, fmt.Errorf("draw page %d: %w", opts.Page, explained(cerr))
 			}
+
 			stand = 1
 		}
+
 		out, perr := page(ctx, doc, opts, o)
 		if perr != nil {
 			return port.RenderReport{}, fmt.Errorf("draw page %d: %w", opts.Page, explained(perr))
 		}
+
 		if _, werr := w.Write(out); werr != nil {
 			return port.RenderReport{}, werr
 		}
+
 		if opts.Progress != nil {
 			opts.Progress(1, 1)
 		}
+
 		return port.RenderReport{Pages: 1, UnreadablePages: stand, MissingPages: missingPages(doc, directory, opts.Page-1, 1)}, nil
 	}
+
 	report, err := writePDF(ctx, doc, opts, o, w)
 	if err == nil {
 		report.MissingPages = missingPages(doc, directory, 0, report.Pages)
 	}
+
 	return report, err
 }
 
@@ -132,25 +147,31 @@ func missingPages(doc *rmrender.Document, directory *zip.Reader, start, count in
 	if start >= len(pages) {
 		return 0
 	}
+
 	pages = pages[start : start+min(count, len(pages)-start)]
 
 	present := make(map[string]bool)
+
 	prefix := doc.ID() + "/"
 	for _, f := range directory.File {
 		name, ok := strings.CutPrefix(f.Name, prefix)
 		if !ok || strings.Contains(name, "/") {
 			continue
 		}
+
 		if id, ok := strings.CutSuffix(name, ".rm"); ok {
 			present[id] = true
 		}
 	}
+
 	missing := 0
+
 	for _, page := range pages {
 		if !present[page.ID] {
 			missing++
 		}
 	}
+
 	return missing
 }
 
@@ -161,24 +182,29 @@ func writePDF(ctx context.Context, doc *rmrender.Document, opts port.RenderOptio
 	limits.MaximumPDFBytes = MaxPDFBytes
 	o.Limits = &limits
 	total := doc.Len()
+
 	capped := o.MaximumPages > 0 && o.MaximumPages < total
 	if opts.Progress != nil {
 		o.Progress = func(completed, all int) {
 			if capped {
 				all = total
 			}
+
 			opts.Progress(int64(completed), int64(all))
 		}
 	}
+
 	report, err := doc.WritePDF(ctx, w, mode(opts.Mode), o)
 	if err != nil {
 		return port.RenderReport{}, fmt.Errorf("draw the PDF: %w", explained(err))
 	}
+
 	if opts.Progress != nil && capped {
 		// rmrender reports only up to MaximumPages; the port counts pages
 		// omitted by that cap too, against the original document total.
 		opts.Progress(int64(total), int64(total))
 	}
+
 	return port.RenderReport{
 		Pages: report.RenderedPages, SkippedBlocks: report.SkippedBlocks,
 		RefusedPages: report.RefusedSources, LinksDropped: report.LinksDropped,
@@ -199,7 +225,9 @@ func explained(err error) error {
 	if !errors.As(err, &p) {
 		return err
 	}
+
 	problem := &domain.PageReadError{Number: p.Page + 1, ID: p.ID, Unsupported: errors.Is(err, rmrender.ErrUnsupported), Cause: err}
+
 	return fmt.Errorf("%w; %w", problem, domain.ErrUnreadablePage)
 }
 
@@ -236,6 +264,7 @@ func grain(g port.PDFGrain) rmrender.PDFGrain {
 	if g == port.PDFGrainGroup {
 		return rmrender.PDFGrainGroup
 	}
+
 	return rmrender.PDFGrainMask
 }
 

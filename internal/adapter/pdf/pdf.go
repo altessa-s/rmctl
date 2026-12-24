@@ -40,8 +40,10 @@ func (Inspector) Pages(path string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("%w: the PDF cannot be opened (it may be locked): %w", domain.ErrUnsupportedFile, err)
 	}
+
 	if n <= 0 {
 		return 0, fmt.Errorf("%w: the PDF has no pages", domain.ErrUnsupportedFile)
 	}
+
 	return n, nil
 }

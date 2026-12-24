@@ -18,15 +18,20 @@ type busyTimer struct {
 	sleeps int
 }
 
+// Now returns the timer's current time.
 func (b *busyTimer) Now() time.Time { return b.now }
 
+// Sleep advances the clock by d, counts the sleep and signals the wake channel without blocking, as
+// a change arriving during the wait.
 func (b *busyTimer) Sleep(_ context.Context, d time.Duration) error {
 	b.sleeps++
+
 	b.now = b.now.Add(d)
 	select {
 	case b.wake <- struct{}{}:
 	default:
 	}
+
 	return nil
 }
 
@@ -34,20 +39,28 @@ func (b *busyTimer) Sleep(_ context.Context, d time.Duration) error {
 // that stop make it wait one debounce.
 func TestSettleEndsWhileChangesGoOn(t *testing.T) {
 	t.Parallel()
+
 	busy := &busyTimer{wake: make(chan struct{}, 1)}
+
 	e := &Engine{timer: busy}
 	busy.wake <- struct{}{}
+
 	if !e.settle(t.Context(), busy.wake, 10*time.Second) || busy.sleeps != 3 {
 		t.Fatalf("%d sleeps", busy.sleeps)
 	}
+
 	quiet := &busyTimer{wake: make(chan struct{}, 1)}
+
 	e = &Engine{timer: quietTimer{quiet}}
 	quiet.wake <- struct{}{}
+
 	if !e.settle(t.Context(), quiet.wake, time.Second) {
 		t.Fatal("no pass")
 	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+
 	if e.settle(ctx, make(chan struct{}), time.Second) {
 		t.Fatal("a pass after the context ended")
 	}
@@ -56,6 +69,7 @@ func TestSettleEndsWhileChangesGoOn(t *testing.T) {
 // quietTimer sleeps without a change coming.
 type quietTimer struct{ *busyTimer }
 
+// Sleep advances the clock by d and signals nothing.
 func (q quietTimer) Sleep(_ context.Context, d time.Duration) error {
 	q.now = q.now.Add(d)
 	return nil

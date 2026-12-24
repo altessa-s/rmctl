@@ -128,6 +128,12 @@ type BackupReport struct {
 	Documents, Written, Skipped, Moved, Pruned, Outside int
 }
 
+// DefaultJobs is how many files or documents a use case with a Jobs option
+// handles at a time when Jobs is 0 or below: uploads, downloads, documents
+// read for notes and documents drawn. Four is as many as a sync's mget
+// fetches at once.
+const DefaultJobs = 4
+
 // Cover is which page a document shows as its cover.
 type Cover string
 

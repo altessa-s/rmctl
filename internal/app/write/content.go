@@ -24,16 +24,20 @@ type pageIDs struct {
 	seen map[string]string
 }
 
+// name returns the page ID given to the page slot from.
 func (p *pageIDs) name(from domain.PageSlot) string {
 	key := "kept:" + from.ID
 	if from.ID == "" {
 		key = "pdf:" + strconv.Itoa(from.Original)
 	}
+
 	if id, ok := p.seen[key]; ok {
 		return id
 	}
+
 	id := string(p.ids.NewID())
 	p.seen[key] = id
+
 	return id
 }
 
@@ -55,42 +59,48 @@ func (s *Service) putContent(ctx context.Context, tree *domain.Tree, parent doma
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	if !found {
 		return domain.Item{}, fmt.Errorf("%s: %w", name, domain.ErrNoContentTarget)
 	}
+
 	if old.Kind != domain.KindPDF && old.Kind != domain.KindAnnotatedPDF {
 		return domain.Item{}, fmt.Errorf("%s is %s: %w", name, old.Kind, domain.ErrNotPDFDocument)
 	}
+
 	names := &pageIDs{ids: s.ids, seen: map[string]string{}}
+
 	r, err := s.relay(ctx, old, up, names)
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	if opts.OnContentPlan != nil {
 		opts.OnContentPlan(r.plan)
 	}
+
 	if err = checkRelay(up, r, opts); err != nil {
 		return domain.Item{}, err
 	}
+
 	if opts.DryRun {
 		would := old
 		would.Size = up.size
+
 		return would, nil
 	}
+
 	original, err := s.blobs.UploadFile(ctx, up.path, string(old.ID)+".pdf", progress)
 	if err != nil {
 		return domain.Item{}, fmt.Errorf("upload %s: %w", up.path, err)
 	}
+
 	var result domain.Item
+
 	_, err = s.lib.Commit(ctx, func(ctx context.Context, tree *domain.Tree, state port.RootState) ([]domain.Record, error) {
-		cur, ok := tree.Get(old.ID)
-		switch {
-		case !ok:
-			return nil, domain.ErrVanished
-		case tree.IsTrashed(cur.ID):
-			return nil, domain.ErrInTrash
-		case cur.Parent != old.Parent || cur.Name != old.Name:
-			return nil, domain.ErrReplaceTargetChanged
+		cur, gerr := guardReplayTarget(tree, old)
+		if gerr != nil {
+			return nil, gerr
 		}
 		// The pages are laid out again on a replay: the document may have
 		// changed on the tablet meanwhile.
@@ -98,20 +108,24 @@ func (s *Service) putContent(ctx context.Context, tree *domain.Tree, parent doma
 		if rerr == nil {
 			rerr = checkRelay(up, again, opts)
 		}
+
 		if rerr != nil {
 			return nil, rerr
 		}
+
 		rec, files, meta, ferr := s.relaidFiles(ctx, cur, original, up, again, opts.CurrentPage)
 		if ferr != nil {
 			return nil, ferr
 		}
+
 		result = domain.NewItem(rec, files, meta, cur.Tags)
-		records, _ := library.Replace(state.Records, rec)
-		return records, nil
+
+		return library.ReplaceExisting(state.Records, rec)
 	})
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	return result, nil
 }
 
@@ -122,25 +136,31 @@ func (s *Service) relay(ctx context.Context, doc domain.Item, up upload, names *
 	if !ok {
 		return relaid{}, domain.MalformedFile("content", "missing from "+string(doc.ID))
 	}
+
 	content, err := s.lib.Read(ctx, f)
 	if err != nil {
 		return relaid{}, err
 	}
+
 	before, err := domain.ContentPages(content)
 	if err != nil {
 		return relaid{}, err
 	}
+
 	layout := domain.PlanRelayout(before, up.pages, names.name)
 	plan := port.ContentPlan{
 		Document: doc, OldPages: len(before), NewPages: len(layout.Kept) + len(layout.Appended),
 		OldOriginal: domain.ContentOriginalPages(content), NewOriginal: up.pages,
 		Kept: len(layout.Kept), Appended: len(layout.Appended), Dropped: len(layout.Dropped),
 	}
+
 	number := map[string]int{}
 	for i, p := range before {
 		number[p.ID] = i + 1
 	}
+
 	annotations := map[string]int{}
+
 	for _, f := range doc.Files {
 		if id, marked, _ := f.PageID(doc.ID); marked {
 			annotations[id]++
@@ -153,11 +173,13 @@ func (s *Service) relay(ctx context.Context, doc domain.Item, up upload, names *
 			plan.Annotated++
 		}
 	}
+
 	for _, p := range layout.Dropped {
 		if n := annotations[p.ID]; n > 0 {
 			plan.Lost = append(plan.Lost, port.AnnotatedPage{Number: number[p.ID], ID: p.ID, Files: n})
 		}
 	}
+
 	return relaid{before: before, layout: layout, content: content, plan: plan}, nil
 }
 
@@ -169,11 +191,14 @@ func checkRelay(up upload, r relaid, opts port.PutOptions) error {
 		for i, p := range r.plan.Lost {
 			pages[i] = fmt.Sprintf("page %d (%s, %d annotation files)", p.Number, p.ID, p.Files)
 		}
+
 		return fmt.Errorf("%w: %s", domain.ErrAnnotationsDropped, strings.Join(pages, ", "))
 	}
+
 	if opts.CurrentPage > r.plan.NewPages {
 		return pageOutOfRange(up.path, opts.CurrentPage, r.plan.NewPages)
 	}
+
 	return nil
 }
 
@@ -185,26 +210,33 @@ func (s *Service) relaidFiles(ctx context.Context, cur domain.Item, original dom
 ) {
 	now := s.clock.Now()
 	pages := r.layout.Pages()
+
 	opening := ""
 	if current > 0 {
 		opening = pages[current-1].ID
 	}
+
 	content, err := domain.RelaidContent(r.content, r.layout, up.size, opening)
 	if err != nil {
 		return domain.Record{}, nil, domain.Metadata{}, err
 	}
+
 	meta, _, err := s.lib.Metadata(ctx, cur)
 	if err != nil {
 		return domain.Record{}, nil, domain.Metadata{}, err
 	}
+
 	meta = opened(meta.Rewritten(len(pages), now), current)
+
 	var oldPagedata []byte
 	if f, ok := cur.File("pagedata"); ok {
 		if oldPagedata, err = s.lib.Read(ctx, f); err != nil {
 			return domain.Record{}, nil, domain.Metadata{}, err
 		}
 	}
+
 	id := string(cur.ID)
+
 	rest, err := s.uploadAll(ctx, []named{
 		{name: id + ".content", body: content},
 		{name: id + ".metadata", body: meta.Bytes()},
@@ -213,6 +245,7 @@ func (s *Service) relaidFiles(ctx context.Context, cur domain.Item, original dom
 	if err != nil {
 		return domain.Record{}, nil, domain.Metadata{}, err
 	}
+
 	gone := map[string]bool{}
 	for _, p := range r.layout.Dropped {
 		gone[p.ID] = true
@@ -221,6 +254,7 @@ func (s *Service) relaidFiles(ctx context.Context, cur domain.Item, original dom
 	// blobs, so nothing is uploaded again; only the index names them anew.
 	renamed := r.layout.Renamed()
 	files := []domain.File{original}
+
 	for _, f := range cur.Files {
 		page, _, owned := f.PageID(cur.ID)
 		switch {
@@ -231,10 +265,13 @@ func (s *Service) relaidFiles(ctx context.Context, cur domain.Item, original dom
 			files = append(files, f)
 		}
 	}
+
 	files = append(files, rest...)
+
 	rec, err := s.docs.PutIndex(ctx, cur.ID, files)
 	if err != nil {
 		return domain.Record{}, nil, domain.Metadata{}, err
 	}
+
 	return rec, files, meta, nil
 }

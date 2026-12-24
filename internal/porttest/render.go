@@ -47,6 +47,7 @@ var _ port.Renderer = (*Renderer)(nil)
 func (r *Renderer) Calls() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+
 	return slices.Clone(r.calls)
 }
 
@@ -55,6 +56,7 @@ func (r *Renderer) Available() error {
 	if r.Unavailable {
 		return domain.ErrRenderUnsupported
 	}
+
 	return nil
 }
 
@@ -63,25 +65,32 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 	if err := r.Available(); err != nil {
 		return port.RenderReport{}, err
 	}
+
 	if err := ctx.Err(); err != nil {
 		return port.RenderReport{}, context.Cause(ctx)
 	}
+
 	if r.Fail != nil {
 		return port.RenderReport{}, r.Fail
 	}
+
 	if err := r.FailIDs[id]; err != nil {
 		return port.RenderReport{}, err
 	}
+
 	pages := r.Pages
 	if pages == 0 {
 		pages = 3
 	}
+
 	report := r.Report
+
 	head := fmt.Sprintf("PDF %s %s %s", id, opts.Mode, opts.Paper)
 	if opts.Page > 0 {
 		if opts.Page > pages {
 			return port.RenderReport{}, fmt.Errorf("page %d of %d: %w", opts.Page, pages, domain.ErrNoSuchPage)
 		}
+
 		switch opts.Format {
 		case port.FormatJPEG:
 			head = fmt.Sprintf("JPG %s p%d x%g q%d %s", id, opts.Page, opts.Scale, opts.Quality, opts.Paper)
@@ -90,37 +99,48 @@ func (r *Renderer) Render(ctx context.Context, archive []byte, id domain.ItemID,
 		default:
 			head = fmt.Sprintf("PNG %s p%d x%g %s", id, opts.Page, opts.Scale, opts.Paper)
 		}
+
 		report = port.RenderReport{Pages: 1, UnreadablePages: r.Report.UnreadablePages, MissingPages: r.Report.MissingPages}
 	} else {
 		report.Pages = pages
 	}
+
 	if opts.Progress != nil {
 		opts.Progress(0, int64(report.Pages))
 	}
+
 	if opts.Grain != "" && opts.Grain != port.PDFGrainMask {
 		head += " grain-" + string(opts.Grain)
 	}
+
 	if opts.Unreadable != "" && opts.Unreadable != port.UnreadablePlaceholder {
 		head += " unreadable-" + string(opts.Unreadable)
 	}
+
 	if opts.NoTemplates {
 		head += " no-template"
 	}
+
 	r.mu.Lock()
 	r.calls = append(r.calls, head)
 	r.mu.Unlock()
+
 	if _, err := io.WriteString(w, head+"\n"); err != nil {
 		return port.RenderReport{}, err
 	}
+
 	if r.FailWritten != nil {
 		return port.RenderReport{}, r.FailWritten
 	}
+
 	if _, err := w.Write(archive); err != nil {
 		return port.RenderReport{}, err
 	}
+
 	if opts.Progress != nil {
 		opts.Progress(int64(report.Pages), int64(report.Pages))
 	}
+
 	return report, nil
 }
 
@@ -141,22 +161,28 @@ var _ port.Previews = (*Previews)(nil)
 func (p *Previews) Preview(_ context.Context, key, name string, draw func(w io.Writer) error) (string, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	if p.Fail != nil {
 		return "", false, p.Fail
 	}
+
 	path := "rendered/" + key + "/" + name
 	if p.kept[key] == path {
 		return path, false, nil
 	}
+
 	var b bytesBuffer
 	if err := draw(&b); err != nil {
 		return "", false, err
 	}
+
 	if p.kept == nil {
 		p.kept, p.data = map[string]string{}, map[string][]byte{}
 	}
+
 	p.kept[key], p.data[path] = path, b.data
 	p.draws++
+
 	return path, true, nil
 }
 
@@ -164,7 +190,9 @@ func (p *Previews) Preview(_ context.Context, key, name string, draw func(w io.W
 func (p *Previews) File(path string) ([]byte, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	data, ok := p.data[path]
+
 	return data, ok
 }
 
@@ -172,12 +200,14 @@ func (p *Previews) File(path string) ([]byte, bool) {
 func (p *Previews) Draws() int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.draws
 }
 
 // bytesBuffer collects what a drawing writes.
 type bytesBuffer struct{ data []byte }
 
+// Write appends p to the buffer.
 func (b *bytesBuffer) Write(p []byte) (int, error) {
 	b.data = append(b.data, p...)
 	return len(p), nil
@@ -198,7 +228,9 @@ var _ port.Opener = (*Opener)(nil)
 func (o *Opener) Open(_ context.Context, path string) error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+
 	o.opened = append(o.opened, path)
+
 	return o.Fail
 }
 
@@ -206,5 +238,6 @@ func (o *Opener) Open(_ context.Context, path string) error {
 func (o *Opener) Opened() []string {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+
 	return slices.Clone(o.opened)
 }

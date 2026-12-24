@@ -31,6 +31,7 @@ func HighlightText(h Highlight) string {
 	if !h.HasText || strings.TrimSpace(h.Text) == "" {
 		return NoText
 	}
+
 	return h.Text
 }
 
@@ -66,28 +67,39 @@ func isNumbered(s ParagraphStyle) bool {
 // the second takes the other delimiter, "1)" for "1." and "*" for "-", as a
 // blank line alone would join them into one list. A page with no text is "".
 func PageMarkdown(p Page, heading string) string {
-	var b strings.Builder
-	var lists listLayout
+	var (
+		b     strings.Builder
+		lists listLayout
+	)
+
 	prevList, written := false, false
+
 	for _, para := range p.Paragraphs {
 		if strings.TrimSpace(para.Text) == "" {
 			// An empty paragraph only parts what is around it.
 			lists.part()
+
 			prevList = false
+
 			continue
 		}
+
 		list := para.Style.IsListItem()
 		if written && (!list || !prevList) {
 			b.WriteByte('\n')
 		}
+
 		written = true
+
 		prevList = list
 		if !list {
 			lists.end()
 			writeMarkdownLine(&b, para, heading)
 			b.WriteByte('\n')
+
 			continue
 		}
+
 		item := lists.place(para.Depth(), isNumbered(para.Style))
 		b.WriteString(strings.Repeat(" ", item.indent))
 		b.WriteString(listMarker(item))
@@ -97,6 +109,7 @@ func PageMarkdown(p Page, heading string) string {
 		b.WriteString(strings.TrimLeft(para.Text, " \t"))
 		b.WriteByte('\n')
 	}
+
 	return b.String()
 }
 
@@ -128,11 +141,13 @@ func (l *listLayout) place(level int, numbered bool) openItem {
 	for len(l.open) > 0 && l.open[len(l.open)-1].level > level {
 		l.open = l.open[:len(l.open)-1]
 	}
+
 	item := openItem{level: level, numbered: numbered}
 	if n := len(l.open); n > 0 && l.open[n-1].level == level {
 		// The item before it at the same level: a sibling.
 		previous := l.open[n-1]
 		l.open = l.open[:n-1]
+
 		item.indent, item.other = previous.indent, previous.other
 		if numbered {
 			item.number = previous.number + 1
@@ -141,9 +156,11 @@ func (l *listLayout) place(level int, numbered bool) openItem {
 		if n > 0 {
 			item.indent = l.open[n-1].column
 		}
+
 		if numbered {
 			item.number = 1
 		}
+
 		if item.indent == 0 && l.atMargin {
 			// At the margin a list of the same kind continues the one above
 			// it unless an empty paragraph parted them, when it takes the
@@ -151,11 +168,14 @@ func (l *listLayout) place(level int, numbered bool) openItem {
 			item.other = l.margin.other != (l.parted && l.margin.numbered == numbered)
 		}
 	}
+
 	item.column = item.indent + len(listMarker(item))
+
 	l.open = append(l.open, item)
 	if item.indent == 0 {
 		l.margin, l.atMargin, l.parted = item, true, false
 	}
+
 	return item
 }
 
@@ -208,9 +228,11 @@ func writeMarkdownLine(b *strings.Builder, p Paragraph, heading string) {
 		b.WriteString("**")
 		b.WriteString(strings.TrimSpace(p.Text))
 		b.WriteString("**")
+
 		return
 	default:
 	}
+
 	b.WriteString(p.Text)
 }
 
@@ -218,7 +240,7 @@ func writeMarkdownLine(b *strings.Builder, p Paragraph, heading string) {
 // none of.
 var ErrBadPageLink = errors.New("bad page link pattern")
 
-// The placeholders of a page link pattern.
+// pageLinkFields lists the placeholders of a page link pattern.
 var pageLinkFields = []string{"{root}", "{path}", "{name}", "{id}", "{page}"} //nolint:gochecknoglobals // a fixed list
 
 // PageLink is a pattern for the link from a highlight to its page in a PDF
@@ -240,14 +262,18 @@ func ParsePageLink(pattern string) (PageLink, error) {
 	for _, f := range pageLinkFields {
 		rest = strings.ReplaceAll(rest, f, "")
 	}
+
 	if i := strings.IndexByte(rest, '{'); i >= 0 {
 		end := strings.IndexByte(rest[i:], '}')
+
 		bad := rest[i:]
 		if end >= 0 {
 			bad = rest[i : i+end+1]
 		}
+
 		return PageLink{}, fmt.Errorf("%w: %q: %s is no placeholder; use %s", ErrBadPageLink, pattern, bad, strings.Join(pageLinkFields, ", "))
 	}
+
 	return PageLink{pattern: pattern}, nil
 }
 
@@ -265,6 +291,7 @@ func (l PageLink) Target(rel string, id ItemID, page int) string {
 	out := strings.NewReplacer(
 		"{root}", root, "{path}", rel, "{name}", path.Base(rel), "{id}", string(id), "{page}", strconv.Itoa(page),
 	).Replace(l.pattern)
+
 	return strings.NewReplacer("<", "%3C", ">", "%3E", "\n", "%0A", "\r", "%0D").Replace(out)
 }
 
@@ -311,7 +338,9 @@ func NoteTags(tags []string) []string {
 			out = append(out, t)
 		}
 	}
+
 	slices.Sort(out)
+
 	return slices.Compact(out)
 }
 
@@ -321,6 +350,7 @@ func Highlights(pages []Page) int {
 	for _, p := range pages {
 		n += len(p.Highlights)
 	}
+
 	return n
 }
 
@@ -332,18 +362,22 @@ func ReadingOrder(hs []Highlight) []Highlight {
 		if len(h.Rects) == 0 {
 			return math.Inf(1), math.Inf(1)
 		}
+
 		y, x := math.Inf(1), math.Inf(1)
 		for _, r := range h.Rects {
 			y, x = min(y, r.Y), min(x, r.X)
 		}
+
 		return y, x
 	}
 	out := slices.Clone(hs)
 	slices.SortStableFunc(out, func(a, b Highlight) int {
 		ay, ax := top(a)
 		by, bx := top(b)
+
 		return cmp.Or(cmp.Compare(ay, by), cmp.Compare(ax, bx))
 	})
+
 	return out
 }
 
@@ -362,6 +396,7 @@ func (n Note) Markdown() string {
 	fmt.Fprintf(&b, "\n# %s\n", oneLine(n.Title()))
 	n.highlights(&b)
 	n.text(&b)
+
 	return b.String()
 }
 
@@ -371,21 +406,28 @@ func (n Note) frontMatter(b *strings.Builder) {
 	b.WriteString("---\n")
 	fmt.Fprintf(b, "title: %s\n", yamlString(n.Title()))
 	fmt.Fprintf(b, "remarkable-id: %s\n", yamlString(string(n.Item.ID)))
+
 	if n.Path != "" {
 		fmt.Fprintf(b, "remarkable-path: %s\n", yamlString(n.Path))
 	}
+
 	fmt.Fprintf(b, "type: %s\n", NoteType(n.Item.Kind))
+
 	if !n.Item.Modified.IsZero() {
 		fmt.Fprintf(b, "modified: %s\n", n.Item.Modified.UTC().Truncate(time.Second).Format(time.RFC3339))
 	}
+
 	fmt.Fprintf(b, "pages: %d\n", len(n.Pages))
 	fmt.Fprintf(b, "highlights: %d\n", Highlights(n.Pages))
+
 	if tags := NoteTags(n.Item.Tags); len(tags) > 0 {
 		b.WriteString("tags:\n")
+
 		for _, t := range tags {
 			fmt.Fprintf(b, "  - %s\n", yamlString(t))
 		}
 	}
+
 	b.WriteString("---\n")
 }
 
@@ -395,32 +437,42 @@ func (n Note) highlights(b *strings.Builder) {
 	if Highlights(n.Pages) == 0 {
 		return
 	}
+
 	b.WriteString("\n## Highlights\n")
+
 	for _, p := range n.Pages {
 		if len(p.Highlights) == 0 {
 			continue
 		}
+
 		fmt.Fprintf(b, "\n### Page %d\n", p.Number)
+
 		for _, h := range ReadingOrder(p.Highlights) {
 			b.WriteByte('\n')
+
 			for line := range strings.SplitSeq(strings.TrimRight(HighlightText(h), "\r\n"), "\n") {
 				if line = strings.TrimRight(line, " \t\r"); line == "" {
 					b.WriteString(">\n")
 					continue
 				}
+
 				fmt.Fprintf(b, "> %s\n", line)
 			}
+
 			b.WriteString(">\n> — ")
+
 			ref := "p. " + strconv.Itoa(p.Number)
 			if n.Link.IsZero() {
 				b.WriteString(ref)
 			} else {
 				fmt.Fprintf(b, "[%s](<%s>)", ref, n.Link.Target(n.Rel, n.Item.ID, p.Number))
 			}
+
 			if c := noteColor(h.Color); c != "" {
 				b.WriteString(" #highlight/")
 				b.WriteString(c)
 			}
+
 			b.WriteByte('\n')
 		}
 	}
@@ -430,15 +482,19 @@ func (n Note) highlights(b *strings.Builder) {
 // any, its own headings under them.
 func (n Note) text(b *strings.Builder) {
 	started := false
+
 	for _, p := range n.Pages {
 		md := PageMarkdown(p, "####")
 		if md == "" {
 			continue
 		}
+
 		if !started {
 			b.WriteString("\n## Typed text\n")
+
 			started = true
 		}
+
 		fmt.Fprintf(b, "\n### Page %d\n\n%s", p.Number, md)
 	}
 }

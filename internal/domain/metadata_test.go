@@ -13,11 +13,15 @@ import (
 	"github.com/altessa-s/rmctl/internal/domain"
 )
 
+// at is the fixed timestamp, in UTC, that the metadata tests use as the edit time.
 var at = time.UnixMilli(1730000000000).UTC()
 
+// TestNewFolderMetadataBytes pins the exact JSON bytes of the metadata of a new folder.
 func TestNewFolderMetadataBytes(t *testing.T) {
 	t.Parallel()
+
 	got := string(domain.NewFolderMetadata("Books", "", at).Bytes())
+
 	want := `{"deleted":false,"lastModified":"1730000000000","metadatamodified":false,"modified":false,` +
 		`"parent":"","pinned":false,"synced":true,"type":"CollectionType","version":1,"visibleName":"Books"}`
 	if got != want {
@@ -25,9 +29,12 @@ func TestNewFolderMetadataBytes(t *testing.T) {
 	}
 }
 
+// TestNewDocumentMetadataBytes pins the exact JSON bytes of the metadata of a new document.
 func TestNewDocumentMetadataBytes(t *testing.T) {
 	t.Parallel()
+
 	got := string(domain.NewDocumentMetadata("Paper", "f1", at).Bytes())
+
 	want := `{"createdTime":"1730000000000","deleted":false,"lastModified":"1730000000000","lastOpened":"",` +
 		`"lastOpenedPage":-1,"metadatamodified":false,"modified":false,"new":true,"parent":"f1","pinned":false,` +
 		`"source":"","synced":true,"type":"DocumentType","version":1,"visibleName":"Paper"}`
@@ -36,8 +43,13 @@ func TestNewDocumentMetadataBytes(t *testing.T) {
 	}
 }
 
+// TestParseMetadata pins what ParseMetadata reads for folders, the trash parent and deleted flag,
+// the modified and created times, and the pinned flag, and that bad times are ignored while a
+// missing name or type, a wrong type, a non-object, null, a duplicate key and broken JSON are
+// malformed-file errors.
 func TestParseMetadata(t *testing.T) {
 	t.Parallel()
+
 	tests := []struct {
 		name, in   string
 		wantErr    bool
@@ -70,17 +82,21 @@ func TestParseMetadata(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			m, err := domain.ParseMetadata([]byte(tt.in))
 			if tt.wantErr {
 				var malformed *domain.MalformedFileError
 				if !errors.As(err, &malformed) || malformed.File != "metadata" || !strings.Contains(err.Error(), "metadata") {
 					t.Fatalf("err %v", err)
 				}
+
 				return
 			}
+
 			if err != nil {
 				t.Fatal(err)
 			}
+
 			if m.VisibleName() != tt.visible || m.ParentID() != tt.parent || m.Trashed() != tt.trashed ||
 				m.Pinned() != tt.pinned || !m.LastModified().Equal(tt.modified) || !m.Created().Equal(tt.created) ||
 				(m.Type() == domain.TypeCollection) != tt.folderType {
@@ -90,14 +106,20 @@ func TestParseMetadata(t *testing.T) {
 	}
 }
 
+// TestMetadataEditsKeepUnknownFields pins the exact JSON that rename, move, trash, restore and pin
+// produce from one metadata, with the version bumped and the fields the tool does not know kept.
 func TestMetadataEditsKeepUnknownFields(t *testing.T) {
 	t.Parallel()
+
 	in := `{"visibleName":"A","type":"DocumentType","parent":"","version":3,"metadatamodified":false,"zzz":{"keep":[1,2]}}`
+
 	m, err := domain.ParseMetadata([]byte(in))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	later := at.Add(time.Hour)
+
 	tests := []struct {
 		name string
 		edit domain.Metadata
@@ -129,6 +151,7 @@ func TestMetadataEditsKeepUnknownFields(t *testing.T) {
 			t.Errorf("%s:\n got %s\nwant %s", tt.name, got, tt.want)
 		}
 	}
+
 	if got := string(m.Bytes()); got != `{"metadatamodified":false,"parent":"","type":"DocumentType","version":3,"visibleName":"A","zzz":{"keep":[1,2]}}` {
 		t.Fatalf("an edit changed the original: %s", got)
 	}
@@ -137,27 +160,35 @@ func TestMetadataEditsKeepUnknownFields(t *testing.T) {
 // version and metadatamodified are optional, and an edit must not add them.
 func TestEditAddsNoOptionalFields(t *testing.T) {
 	t.Parallel()
+
 	m, err := domain.ParseMetadata([]byte(`{"visibleName":"A","type":"DocumentType","version":"x"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	got := string(m.Renamed("B", at).Bytes())
 	if want := `{"lastModified":"1730000000000","type":"DocumentType","version":"x","visibleName":"B"}`; got != want {
 		t.Fatalf("\n got %s\nwant %s", got, want)
 	}
 }
 
+// TestWithPinnedUnchanged pins that WithPinned with the value the metadata already holds returns
+// bytes identical to the original.
 func TestWithPinnedUnchanged(t *testing.T) {
 	t.Parallel()
+
 	m, err := domain.ParseMetadata([]byte(`{"visibleName":"A","type":"DocumentType","pinned":true,"version":1}`))
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if got := m.WithPinned(true, at.Add(time.Hour)); string(got.Bytes()) != string(m.Bytes()) {
 		t.Fatalf("an unchanged pin was rewritten: %s", got.Bytes())
 	}
 }
 
+// FuzzParseMetadata checks that metadata that parses encodes and parses again to the same bytes,
+// and that an edit of it still parses.
 func FuzzParseMetadata(f *testing.F) {
 	f.Add(`{"visibleName":"A","type":"DocumentType","parent":"trash","version":1}`)
 	f.Add(`{"visibleName":"","type":"CollectionType","deleted":true,"pinned":false,"x":null}`)
@@ -173,6 +204,7 @@ func FuzzParseMetadata(f *testing.F) {
 		if err != nil || string(again.Bytes()) != string(m.Bytes()) {
 			t.Fatalf("round trip: %v\n%s\n%s", err, m.Bytes(), again.Bytes())
 		}
+
 		if _, err := domain.ParseMetadata(m.Renamed("n", at).Bytes()); err != nil {
 			t.Fatalf("an edit broke the metadata: %v", err)
 		}

@@ -20,36 +20,48 @@ import (
 // archived opens what an export wrote and lists its entries.
 func archived(t *testing.T, files *porttest.MemFiles, path string) ([]string, map[string]string) {
 	t.Helper()
+
 	arc, err := porttest.NewArchiver(files).OpenArchive(path)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	var names []string
+
 	bodies := map[string]string{}
+
 	err = arc.Read(nil, func(e domain.ArchiveEntry, data []byte) error {
 		names = append(names, e.Name)
 		bodies[e.Name] = string(data)
+
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	return names, bodies
 }
 
+// TestExportOneDocument pins that exporting one document writes Paper.rmdoc with its metadata,
+// content and PDF entries in that order and reports one document and three files.
 func TestExportOneDocument(t *testing.T) {
 	t.Parallel()
 	s, _, files := setup(t)
+
 	report, err := s.Export(t.Context(), []string{"d1"}, "", nil)
 	if err != nil || report.Path != "Paper.rmdoc" || report.Documents != 1 || report.Files != 3 {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	names, bodies := archived(t, files, report.Path)
 	if !slices.Equal(names, []string{"d1aaaaaa.metadata", "d1aaaaaa.content", "d1aaaaaa.pdf"}) || bodies["d1aaaaaa.pdf"] != "PDF ONE" {
 		t.Fatalf("%v %v", names, bodies)
 	}
 }
 
+// TestExportFoldersAndSeveralQueries pins that a folder query exports its documents without the
+// trashed one, and that naming a document twice puts it in the archive once.
 func TestExportFoldersAndSeveralQueries(t *testing.T) {
 	t.Parallel()
 	s, _, files := setup(t)
@@ -59,16 +71,20 @@ func TestExportFoldersAndSeveralQueries(t *testing.T) {
 	if err != nil || report.Documents != 4 {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	names, _ := archived(t, files, "out.rmdoc")
+
 	ids := map[string]bool{}
 	for _, n := range names {
 		ids[n[:8]] = true
 	}
+
 	for _, want := range []string{"d1aaaaaa", "d2bbbbbb", "d3aaaaaa", "d4aaaaaa"} {
 		if !ids[want] {
 			t.Errorf("%s missing from %v", want, names)
 		}
 	}
+
 	if ids["d5aaaaaa"] || ids["f1aaaaaa"] || ids["f2aaaaaa"] {
 		t.Fatalf("a trashed document or a folder was exported: %v", names)
 	}
@@ -83,23 +99,31 @@ func TestExportFoldersAndSeveralQueries(t *testing.T) {
 	}
 }
 
+// TestExportTrashedFolderNamedItself pins that a trashed folder given by id exports its documents,
+// while "/" does not export the trash and returns ErrNothingToExport.
 func TestExportTrashedFolderNamedItself(t *testing.T) {
 	t.Parallel()
+
 	c := porttest.NewCloud()
 	c.Add(
 		porttest.Doc{ID: "f1", Name: "Gone", Folder: true, Trashed: true},
 		porttest.Doc{ID: "d1", Name: "Inside", Parent: "f1", Ext: "pdf"},
 	)
+
 	files := porttest.NewMemFiles()
+
 	s := fetch.New(library.New(c, c, c), c, files, porttest.NewArchiver(files), porttest.NewClock(porttest.Epoch))
 	if r, err := s.Export(t.Context(), []string{"f1"}, "x.rmdoc", nil); err != nil || r.Documents != 1 {
 		t.Fatalf("%+v %v", r, err)
 	}
+
 	if _, err := s.Export(t.Context(), []string{"/"}, "x.rmdoc", nil); !errors.Is(err, fetch.ErrNothingToExport) {
 		t.Fatalf("the trash was exported from the top: %v", err)
 	}
 }
 
+// TestExportRefusals pins that unknown paths, entry names with "..", duplicate entries and empty
+// folders are refused before any file is downloaded.
 func TestExportRefusals(t *testing.T) {
 	t.Parallel()
 	s, c, files := setup(t)
@@ -111,31 +135,40 @@ func TestExportRefusals(t *testing.T) {
 	if _, err := s.Export(t.Context(), []string{"/Nope"}, "", nil); err == nil {
 		t.Fatal("a missing path exported")
 	}
+
 	reads := c.Count("Read") + c.Count("Download")
+
 	if _, err := s.Export(t.Context(), []string{"bad"}, "", nil); !errors.Is(err, porttest.ErrBadArchiveName) {
 		t.Errorf("bad: %v", err)
 	}
+
 	if _, err := s.Export(t.Context(), []string{"dup"}, "", nil); !errors.Is(err, fetch.ErrRepeatedEntry) {
 		t.Errorf("dup: %v", err)
 	}
+
 	if c.Count("Read")+c.Count("Download") != reads {
 		t.Fatal("a refused export downloaded files")
 	}
+
 	for _, q := range [][]string{nil, {"/Nope"}, {"emptyfol"}} {
 		if _, err := s.Export(t.Context(), q, "", nil); err == nil {
 			t.Errorf("%v exported", q)
 		}
 	}
+
 	arc := porttest.NewArchiver(files)
 	arc.Fail["WriteArchive"] = errBoom
+
 	packer := fetch.New(library.New(c, c, c), c, files, arc, porttest.NewClock(porttest.Epoch))
 	if _, err := packer.Export(context.Background(), []string{"d1"}, "p.rmdoc", nil); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
 	}
+
 	files.Fail["Stat"] = errBoom
 	if _, err := s.Export(t.Context(), []string{"d1"}, "x", nil); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
 	}
+
 	c.Fail["Root"] = errBoom
 	if _, err := s.Export(t.Context(), []string{"d1"}, "x", nil); !errors.Is(err, errBoom) {
 		t.Fatalf("got %v", err)
@@ -157,7 +190,9 @@ func TestExportStagesAndCleansUp(t *testing.T) {
 	if _, err := s.Export(t.Context(), []string{"/Nope"}, "", nil); err == nil {
 		t.Fatal("a missing path exported")
 	}
+
 	reads := c.Count("Read")
+
 	if _, err := s.Export(t.Context(), []string{"d1"}, "ok.rmdoc", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -165,9 +200,11 @@ func TestExportStagesAndCleansUp(t *testing.T) {
 	if c.Count("Read") != reads || c.Count("Download") != 3 {
 		t.Fatalf("calls %v", c.Calls())
 	}
+
 	if left := staged(files); len(left) != 0 {
 		t.Fatalf("left %v", left)
 	}
+
 	for _, tc := range []struct{ cloud, local, archive string }{
 		{cloud: "Download"},
 		{local: "Produce"},
@@ -178,22 +215,28 @@ func TestExportStagesAndCleansUp(t *testing.T) {
 			t.Parallel()
 			_, c, files := setup(t)
 			arc := porttest.NewArchiver(files)
+
 			s := fetch.New(library.New(c, c, c), c, files, arc, porttest.NewClock(porttest.Epoch))
 			if tc.cloud != "" {
 				c.Fail[tc.cloud] = errBoom
 			}
+
 			if tc.local != "" {
 				files.Fail[tc.local] = errBoom
 			}
+
 			if tc.archive != "" {
 				arc.Fail[tc.archive] = errBoom
 			}
+
 			if _, err := s.Export(t.Context(), []string{"d1"}, "x.rmdoc", nil); !errors.Is(err, errBoom) {
 				t.Fatalf("got %v", err)
 			}
+
 			if _, ok := files.File("x.rmdoc"); ok {
 				t.Fatal("a failed export left an archive")
 			}
+
 			if left := staged(files); len(left) != 0 {
 				t.Fatalf("left %v", left)
 			}
@@ -201,21 +244,27 @@ func TestExportStagesAndCleansUp(t *testing.T) {
 	}
 }
 
+// TestExportStagingFailures pins that a staging failure aborts before any download, and that a
+// failed cleanup of the staging directory is reported after the archive is already in place.
 func TestExportStagingFailures(t *testing.T) {
 	t.Parallel()
 	s, c, files := setup(t)
+
 	files.Fail["Stage"] = errBoom
 	if _, err := s.Export(t.Context(), []string{"d1"}, "x.rmdoc", nil); !errors.Is(err, errBoom) || c.Count("Download") != 0 {
 		t.Fatalf("%v", err)
 	}
+
 	delete(files.Fail, "Stage")
 	// The archive is in place; the staging directory that could not be
 	// removed is said, and named.
 	files.Fail["Unstage"] = errBoom
+
 	r, err := s.Export(t.Context(), []string{"d1"}, "x.rmdoc", nil)
 	if !errors.Is(err, errBoom) || !strings.Contains(err.Error(), "staging directory stage-") || r.Files != 3 {
 		t.Fatalf("%+v %v", r, err)
 	}
+
 	if _, ok := files.File("x.rmdoc"); !ok {
 		t.Fatal("the archive is missing")
 	}

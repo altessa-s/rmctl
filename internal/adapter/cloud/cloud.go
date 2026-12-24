@@ -49,6 +49,7 @@ func New(client *rmcloud.Client) *Cloud {
 	if client == nil {
 		panic("cloud: a client is required")
 	}
+
 	return &Cloud{client: client}
 }
 
@@ -62,19 +63,24 @@ func (c *Cloud) Root(ctx context.Context) (port.RootState, error) {
 	if errors.Is(err, rmcloud.ErrNoRootYet) {
 		return port.RootState{}, nil
 	}
+
 	if err != nil {
 		return port.RootState{}, mapErr(err)
 	}
+
 	if root.Hash == "" {
 		if root.Generation != 0 {
 			return port.RootState{}, emptyRootError(root.Generation)
 		}
+
 		return port.RootState{}, nil
 	}
+
 	index, err := c.client.Index(ctx, root.Hash, rootName)
 	if err != nil {
 		return port.RootState{}, mapErr(err)
 	}
+
 	return port.RootState{Hash: root.Hash, Generation: root.Generation, Records: recordsOf(index)}, nil
 }
 
@@ -92,14 +98,17 @@ func (c *Cloud) CommitRoot(ctx context.Context, base port.RootState, records []d
 			Size:       r.Size,
 		})
 	}
+
 	hash, err := c.client.Upload(ctx, []byte(rmcloud.SerializeRoot(entries)), rootName)
 	if err != nil {
 		return port.RootState{}, mapErr(err)
 	}
+
 	generation, err := c.client.PutRoot(ctx, hash, base.Generation, rmcloud.Broadcast(true))
 	if err != nil {
 		return port.RootState{}, mapErr(err)
 	}
+
 	return port.RootState{Hash: hash, Generation: generation, Records: records}, nil
 }
 
@@ -125,6 +134,7 @@ func (c *Cloud) Files(ctx context.Context, rec domain.Record) ([]domain.File, er
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	return filesOf(index), nil
 }
 
@@ -132,15 +142,19 @@ func (c *Cloud) Files(ctx context.Context, rec domain.Record) ([]domain.File, er
 // hash of the index file's own bytes.
 func (c *Cloud) PutIndex(ctx context.Context, id domain.ItemID, files []domain.File) (domain.Record, error) {
 	entries := make([]rmcloud.Entry, 0, len(files))
+
 	var size int64
+
 	for _, f := range files {
 		entries = append(entries, rmcloud.Entry{Hash: f.Hash, Type: fileType, DocumentID: f.Name, Size: f.Size})
 		size += f.Size
 	}
+
 	hash, err := c.client.Upload(ctx, []byte(rmcloud.SerializeDocument(entries, string(id))), rmcloud.IndexName(string(id)))
 	if err != nil {
 		return domain.Record{}, mapErr(err)
 	}
+
 	return domain.Record{ID: id, Hash: hash, Subfiles: len(files), Size: size}, nil
 }
 
@@ -157,23 +171,30 @@ func (c *Cloud) Download(ctx context.Context, f domain.File, w io.Writer, progre
 	if f.Size > 0 {
 		expect = rmcloud.Expecting(f.Size)
 	}
+
 	var report rmcloud.Progress
 	if progress != nil {
 		report = rmcloud.Progress(progress)
 	}
+
 	path, err := c.client.BlobFile(ctx, f.Hash, f.Name, expect, report)
 	if err != nil {
 		return mapErr(err)
 	}
+
 	defer func() { _ = os.Remove(path) }()
+
 	src, err := files.OpenRegular(path)
 	if err != nil {
 		return fmt.Errorf("open the download: %w", err)
 	}
+
 	defer func() { _ = src.Close() }()
+
 	if _, err := io.Copy(w, src); err != nil {
 		return fmt.Errorf("copy the download: %w", err)
 	}
+
 	return nil
 }
 
@@ -183,6 +204,7 @@ func (c *Cloud) Upload(ctx context.Context, name string, body []byte) (domain.Fi
 	if err != nil {
 		return domain.File{}, mapErr(err)
 	}
+
 	return domain.File{Name: name, Hash: hash, Size: int64(len(body))}, nil
 }
 
@@ -192,14 +214,17 @@ func (c *Cloud) UploadFile(ctx context.Context, path, name string, progress port
 	if err != nil {
 		return domain.File{}, err
 	}
+
 	var report rmcloud.Progress
 	if progress != nil {
 		report = rmcloud.Progress(progress)
 	}
+
 	hash, err := c.client.UploadFile(ctx, path, name, report)
 	if err != nil {
 		return domain.File{}, mapErr(err)
 	}
+
 	return domain.File{Name: name, Hash: hash, Size: info.Size()}, nil
 }
 
@@ -215,7 +240,9 @@ func (c *Cloud) Missing(ctx context.Context, hashes []string) ([]string, error) 
 	if len(hashes) == 0 {
 		return nil, nil
 	}
+
 	missing, err := c.client.MissingFiles(ctx, hashes)
+
 	return missing, mapErr(err)
 }
 
@@ -243,15 +270,19 @@ func (c *Cloud) Plan(ctx context.Context) (port.Plan, error) {
 	if err != nil {
 		return port.Plan{}, mapErr(err)
 	}
+
 	var out port.Plan
+
 	if plan != nil {
 		if plan.Level != nil {
 			out.Level = *plan.Level
 		}
+
 		if plan.SyncScope != nil {
 			out.SyncScope = *plan.SyncScope
 		}
 	}
+
 	return out, nil
 }
 
@@ -264,9 +295,11 @@ func (c *Cloud) Listen(ctx context.Context, on func(port.Event)) error {
 	})
 	<-ctx.Done()
 	c.client.StopNotifications()
+
 	return nil
 }
 
+// event converts a notification of the cloud into a port event.
 func event(n rmcloud.Notification) port.Event {
 	ev := port.Event{
 		Name:           n.Name,
@@ -292,6 +325,7 @@ func event(n rmcloud.Notification) port.Event {
 			ev.Kind = port.EventService
 		}
 	}
+
 	return ev
 }
 

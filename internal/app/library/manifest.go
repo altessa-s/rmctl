@@ -22,6 +22,7 @@ const maxManifest = 256 << 20
 // false when it holds none.
 func ReadManifest(files port.LocalFiles, dir string) (domain.BackupManifest, bool, error) {
 	path := filepath.Join(dir, domain.BackupManifestName)
+
 	size, isDir, exists, err := files.Stat(path)
 	switch {
 	case err != nil:
@@ -31,21 +32,27 @@ func ReadManifest(files port.LocalFiles, dir string) (domain.BackupManifest, boo
 	case isDir || size > maxManifest:
 		return domain.BackupManifest{}, false, fmt.Errorf("%s: %w", path, domain.ErrBackupManifest)
 	}
+
 	r, err := files.Open(path)
 	if err != nil {
 		return domain.BackupManifest{}, false, err
 	}
+
 	defer func() { _ = r.Close() }()
+
 	data, err := coreio.ReadAllLimited(r, maxManifest)
 	if err != nil {
 		if errors.Is(err, coreio.ErrReadLimitExceeded) {
 			err = errors.Join(domain.ErrBackupManifest, err)
 		}
+
 		return domain.BackupManifest{}, false, fmt.Errorf("read %s: %w", path, err)
 	}
+
 	m, err := domain.ParseBackupManifest(data)
 	if err != nil {
 		return domain.BackupManifest{}, false, fmt.Errorf("%s: %w", path, err)
 	}
+
 	return m, true, nil
 }

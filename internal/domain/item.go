@@ -103,6 +103,7 @@ func (i Item) File(ext string) (File, bool) {
 			return f, true
 		}
 	}
+
 	return File{}, false
 }
 
@@ -111,6 +112,7 @@ func (i Item) Original() (File, bool) {
 	if f, ok := i.File("pdf"); ok {
 		return f, true
 	}
+
 	return i.File("epub")
 }
 
@@ -118,13 +120,16 @@ func (i Item) Original() (File, bool) {
 // metadata. tags are the tag names of its .content, if any.
 func NewItem(rec Record, files []File, meta Metadata, tags []string) Item {
 	var size int64
+
 	hasRM := false
+
 	for _, f := range files {
 		size += f.Size
 		if f.Extension() == "rm" {
 			hasRM = true
 		}
 	}
+
 	item := Item{
 		ID:          rec.ID,
 		Name:        meta.VisibleName(),
@@ -139,6 +144,7 @@ func NewItem(rec Record, files []File, meta Metadata, tags []string) Item {
 		trashedHere: meta.Trashed(),
 	}
 	item.Kind = kindOf(meta, item, hasRM)
+
 	return item
 }
 
@@ -149,18 +155,23 @@ func NewListedItem(id ItemID, name string, kind Kind, parent ItemID, trashed boo
 	return Item{ID: id, Name: name, Kind: kind, Parent: parent, trashedHere: trashed}
 }
 
+// kindOf returns the kind of the item from its metadata and its files.
 func kindOf(meta Metadata, item Item, hasRM bool) Kind {
 	if meta.Type() == TypeCollection {
 		return KindFolder
 	}
+
 	if _, ok := item.File("pdf"); ok {
 		if hasRM {
 			return KindAnnotatedPDF
 		}
+
 		return KindPDF
 	}
+
 	if _, ok := item.File("epub"); ok {
 		return KindEPUB
 	}
+
 	return KindNotebook
 }

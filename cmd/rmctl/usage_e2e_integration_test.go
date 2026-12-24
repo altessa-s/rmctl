@@ -19,6 +19,7 @@ import (
 func TestE2E_DuAndDupes(t *testing.T) {
 	e := newE2E(t)
 	e.register()
+
 	same := clouddouble.MakePDF(3)
 	e.cloud.Seed(t,
 		clouddouble.Item{ID: editFolderID, Name: "Books", Kind: clouddouble.Folder},
@@ -26,6 +27,7 @@ func TestE2E_DuAndDupes(t *testing.T) {
 		clouddouble.Item{ID: annotatedID, Name: "Paper again", Kind: clouddouble.PDF, Body: same, Pages: 1},
 		clouddouble.Item{ID: "a0000000-0000-4000-8000-000000000301", Name: "Notes", Kind: clouddouble.Notebook, Pages: 2},
 	)
+
 	var du struct {
 		Bytes      int64 `json:"bytes"`
 		Documents  int   `json:"documents"`
@@ -41,18 +43,22 @@ func TestE2E_DuAndDupes(t *testing.T) {
 	if err := json.Unmarshal([]byte(e.ok("du", "--json")), &du); err != nil {
 		t.Fatal(err)
 	}
+
 	if du.Documents != 3 || du.Folders != 1 || du.Bytes <= int64(2*len(same)) || len(du.Subfolders) != 1 || du.Subfolders[0].Path != "/Books" ||
 		du.Subfolders[0].Documents != 1 || len(du.ByKind) != 3 {
 		t.Fatalf("%+v", du)
 	}
+
 	out, hits := e.cost("dupes", "--offline")
 	if len(hits) != 0 || !strings.Contains(out, "\t/Books/Paper\t") || !strings.Contains(out, "\t/Paper again\t") ||
 		strings.Contains(out, "Notes") || !strings.Contains(out, "groups\t1\n") {
 		t.Fatalf("%v %q", hits, out)
 	}
+
 	if out, hits := e.cost("du", "/Books", "--offline", "--depth", "0"); len(hits) != 0 || !strings.HasPrefix(out, "path\t/Books\n") {
 		t.Fatalf("%v %q", hits, out)
 	}
+
 	if code, _, _ := e.rmctl("du", "/Books/Paper"); code != 1 {
 		t.Fatalf("du of a document: exit %d", code)
 	}

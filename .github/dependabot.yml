@@ -16,7 +16,10 @@ updates:
       include: scope
 
   - package-ecosystem: github-actions
-    directory: /
+    # The composite action pins actions/cache too: bumped with the workflows.
+    directories:
+      - /
+      - /.github/actions/setup-render-linux
     target-branch: develop
     schedule:
       interval: weekly

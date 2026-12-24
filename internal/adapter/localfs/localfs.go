@@ -42,6 +42,7 @@ func (FS) Produce(ctx context.Context, path string, write func(w io.Writer) erro
 	if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
 		return fmt.Errorf("%s: %w", path, ErrIsDirectory)
 	}
+
 	dir := filepath.Dir(path)
 	// Name the missing directory rather than the staging file inside it.
 	switch info, statErr := os.Stat(dir); {
@@ -50,11 +51,14 @@ func (FS) Produce(ctx context.Context, path string, write func(w io.Writer) erro
 	case statErr == nil && !info.IsDir():
 		return fmt.Errorf("create %s: %s is not a directory", path, dir)
 	}
+
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*.part")
 	if err != nil {
 		return fmt.Errorf("create %s: %w", path, err)
 	}
+
 	staged := tmp.Name()
+
 	installed := false
 	defer func() {
 		if !installed {
@@ -62,19 +66,25 @@ func (FS) Produce(ctx context.Context, path string, write func(w io.Writer) erro
 			_ = os.Remove(staged)
 		}
 	}()
+
 	if err := write(tmp); err != nil {
 		return err
 	}
+
 	if err := errors.Join(tmp.Sync(), tmp.Close()); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if err := os.Rename(staged, path); err != nil {
 		return fmt.Errorf("install %s: %w", path, err)
 	}
+
 	installed = true
+
 	return nil
 }
 
@@ -84,9 +94,11 @@ func (FS) Stat(path string) (size int64, isDir, exists bool, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return 0, false, false, nil
 	}
+
 	if err != nil {
 		return 0, false, false, err
 	}
+
 	return info.Size(), info.IsDir(), true, nil
 }
 
@@ -96,12 +108,15 @@ func (FS) ModTime(path string) (mtime time.Time, exists bool, err error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return time.Time{}, false, nil
 	}
+
 	if err != nil {
 		return time.Time{}, false, err
 	}
+
 	if !info.Mode().IsRegular() {
 		return time.Time{}, false, nil
 	}
+
 	return info.ModTime(), true, nil
 }
 
@@ -117,6 +132,7 @@ func (FS) Open(path string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	return f, nil
 }
 
@@ -127,11 +143,14 @@ func (FS) ReadHead(path string, n int) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+
 	buf := make([]byte, n)
+
 	got, err := io.ReadFull(f, buf)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
+
 	return buf[:got], nil
 }
 
@@ -142,16 +161,20 @@ func (FS) ReadTail(path string, n int) ([]byte, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+
 	size, err := f.Seek(0, io.SeekEnd)
 	if err != nil {
 		return nil, err
 	}
+
 	off := max(size-int64(n), 0)
 	buf := make([]byte, size-off)
+
 	got, err := f.ReadAt(buf, off)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, err
 	}
+
 	return buf[:got], nil
 }
 
@@ -161,17 +184,22 @@ func (FS) MkdirAll(path string) error { return os.MkdirAll(path, dirMode) }
 // Walk lists the regular files below dir, relative to dir and sorted.
 func (FS) Walk(dir string) ([]string, error) {
 	var out []string
+
 	for entry, err := range files.Walk(dir, files.WithRecursive(), files.WithFileTypes(files.FileTypeRegular)) {
 		if err != nil {
 			return nil, err
 		}
+
 		rel, err := filepath.Rel(dir, entry.Path)
 		if err != nil {
 			return nil, err
 		}
+
 		out = append(out, rel)
 	}
+
 	slices.Sort(out)
+
 	return out, nil
 }
 
@@ -188,6 +216,7 @@ func (FS) Stage() (dir string, remove func() error, err error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("create a staging directory: %w", err)
 	}
+
 	return dir, func() error { return os.RemoveAll(dir) }, nil
 }
 
@@ -207,6 +236,7 @@ func (p TempPreviews) Preview(ctx context.Context, _, name string, draw func(w i
 	if name == "" || name != filepath.Base(name) {
 		return "", false, fmt.Errorf("a drawing is named by a plain file name, not %q", name)
 	}
+
 	dir, err := os.MkdirTemp("", "rmctl-open-*")
 	if err != nil {
 		return "", false, fmt.Errorf("create a directory for the drawing: %w", err)
@@ -218,10 +248,13 @@ func (p TempPreviews) Preview(ctx context.Context, _, name string, draw func(w i
 			_ = os.RemoveAll(dir)
 		}
 	}()
+
 	path := filepath.Join(dir, name)
 	if err = p.files.Produce(ctx, path, draw); err != nil {
 		return "", false, err
 	}
+
 	keep = true
+
 	return path, true, nil
 }

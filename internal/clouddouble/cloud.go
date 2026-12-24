@@ -70,6 +70,7 @@ type Cloud struct {
 // generation 1, so a root read succeeds from the start.
 func New(tb testing.TB) *Cloud {
 	tb.Helper()
+
 	c := &Cloud{
 		blobs:      map[string][]byte{},
 		userTokens: map[string]bool{},
@@ -81,6 +82,7 @@ func New(tb testing.TB) *Cloud {
 	c.generation = 1
 	c.nextUser = UserToken(tb, "user-1")
 	c.srv = httptest.NewTLSServer(c)
+
 	tb.Cleanup(func() {
 		c.mu.Lock()
 		for conn := range c.sockets {
@@ -89,6 +91,7 @@ func New(tb testing.TB) *Cloud {
 		c.mu.Unlock()
 		c.srv.Close()
 	})
+
 	return c
 }
 
@@ -98,6 +101,7 @@ func (c *Cloud) URL() url.URL {
 	if err != nil {
 		panic(err)
 	}
+
 	return *u
 }
 
@@ -107,6 +111,7 @@ func (c *Cloud) Options() []rmcloud.Option {
 	u := c.URL()
 	roots := x509.NewCertPool()
 	roots.AddCert(c.srv.Certificate())
+
 	return []rmcloud.Option{
 		rmcloud.WithEndpoints(rmcloud.Endpoints{AuthHost: u, SyncHost: u}),
 		rmcloud.WithRootCAs(roots),
@@ -119,11 +124,14 @@ func (c *Cloud) Options() []rmcloud.Option {
 // the test ends.
 func (c *Cloud) Client(tb testing.TB, store rmcloud.SecretStore, opts ...rmcloud.Option) *rmcloud.Client {
 	tb.Helper()
+
 	cl, err := rmcloud.New(store, append(c.Options(), opts...)...)
 	if err != nil {
 		tb.Fatal(err)
 	}
+
 	tb.Cleanup(func() { _ = cl.Close() })
+
 	return cl
 }
 
@@ -132,13 +140,16 @@ func (c *Cloud) Client(tb testing.TB, store rmcloud.SecretStore, opts ...rmcloud
 func (c *Cloud) Registered(tb testing.TB) *Store {
 	tb.Helper()
 	token := UserToken(tb, "user-0")
+
 	c.mu.Lock()
 	c.userTokens[token] = true
 	c.mu.Unlock()
+
 	store := NewStore()
 	store.m[rmcloud.SecretDeviceToken] = DeviceToken
 	store.m[rmcloud.SecretDeviceID] = DeviceID
 	store.m[rmcloud.SecretUserToken] = token
+
 	return store
 }
 
@@ -154,6 +165,7 @@ func (c *Cloud) SetFault(f Fault) {
 func (c *Cloud) Hits(key string) int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return c.hits[key]
 }
 
@@ -162,6 +174,7 @@ func (c *Cloud) Hits(key string) int {
 func (c *Cloud) AllHits() map[string]int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return maps.Clone(c.hits)
 }
 
@@ -169,6 +182,7 @@ func (c *Cloud) AllHits() map[string]int {
 func (c *Cloud) Revoked() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return c.revoked
 }
 
@@ -176,6 +190,7 @@ func (c *Cloud) Revoked() int {
 func (c *Cloud) Root() (string, int64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return c.rootHash, c.generation
 }
 
@@ -200,7 +215,9 @@ func (c *Cloud) Advance() {
 func (c *Cloud) Blob(hash string) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	b, ok := c.blobs[hash]
+
 	return append([]byte(nil), b...), ok
 }
 
@@ -208,6 +225,7 @@ func (c *Cloud) Blob(hash string) ([]byte, bool) {
 func (c *Cloud) BlobCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return len(c.blobs)
 }
 
@@ -215,15 +233,19 @@ func (c *Cloud) BlobCount() int {
 func (c *Cloud) put(body []byte) string {
 	sum := sha256.Sum256(body)
 	hash := hex.EncodeToString(sum[:])
+
 	c.blobs[hash] = append([]byte(nil), body...)
+
 	return hash
 }
 
+// key returns the key of the object that r addresses.
 func key(r *http.Request) string {
 	path := r.URL.Path
 	if strings.HasPrefix(path, "/sync/v3/files/") {
 		path = "/sync/v3/files/*"
 	}
+
 	return r.Method + " " + path
 }
 
@@ -233,9 +255,11 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	c.hits[key(r)]++
 	fault := c.fault
 	c.mu.Unlock()
+
 	if fault != nil && fault(w, r) {
 		return
 	}
+
 	switch {
 	case r.Method == http.MethodPost && r.URL.Path == "/token/json/2/device/new":
 		var body struct {
@@ -245,16 +269,19 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad code", http.StatusBadRequest)
 			return
 		}
+
 		_, _ = io.WriteString(w, DeviceToken)
 	case r.Method == http.MethodPost && r.URL.Path == "/token/json/2/user/new":
 		if r.Header.Get("Authorization") != "Bearer "+DeviceToken {
 			http.Error(w, "unknown device", http.StatusUnauthorized)
 			return
 		}
+
 		c.mu.Lock()
 		token := c.nextUser
 		c.userTokens[token] = true
 		c.mu.Unlock()
+
 		_, _ = io.WriteString(w, token)
 	case r.Method == http.MethodPost && r.URL.Path == "/token/json/3/device/delete":
 		c.mu.Lock()
@@ -266,25 +293,31 @@ func (c *Cloud) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+
 		c.acceptSocket(w, r)
 	case strings.HasPrefix(r.URL.Path, "/sync/"):
 		if !c.authorized(r) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+
 		c.serveSync(w, r)
 	default:
 		http.NotFound(w, r)
 	}
 }
 
+// authorized reports whether r carries the token of the emulated cloud.
 func (c *Cloud) authorized(r *http.Request) bool {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return ok && c.userTokens[token]
 }
 
+// serveSync serves the sync endpoint.
 func (c *Cloud) serveSync(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == "/sync/v4/root":
@@ -300,7 +333,9 @@ func (c *Cloud) serveSync(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		missing := []string{}
+
 		c.mu.Lock()
 		for _, h := range body.Files {
 			if _, ok := c.blobs[h]; !ok {
@@ -308,6 +343,7 @@ func (c *Cloud) serveSync(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		c.mu.Unlock()
+
 		_ = json.MarshalWrite(w, map[string][]string{"missingFiles": missing})
 	case strings.HasPrefix(r.URL.Path, "/sync/v3/files/"):
 		c.serveBlob(w, r, strings.TrimPrefix(r.URL.Path, "/sync/v3/files/"))
@@ -316,6 +352,7 @@ func (c *Cloud) serveSync(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serveBlob serves the blob with hash.
 func (c *Cloud) serveBlob(w http.ResponseWriter, r *http.Request, hash string) {
 	switch r.Method {
 	case http.MethodGet:
@@ -324,6 +361,7 @@ func (c *Cloud) serveBlob(w http.ResponseWriter, r *http.Request, hash string) {
 			http.NotFound(w, r)
 			return
 		}
+
 		_, _ = w.Write(body)
 	case http.MethodPut:
 		body, err := io.ReadAll(r.Body)
@@ -331,22 +369,27 @@ func (c *Cloud) serveBlob(w http.ResponseWriter, r *http.Request, hash string) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+
 		if r.Header.Get("x-goog-hash") != rmcloud.GoogHash(body) {
 			http.Error(w, "crc32c mismatch", http.StatusBadRequest)
 			return
 		}
+
 		name := r.Header.Get("rm-filename")
 		if strings.HasSuffix(name, ".docSchema") && !validIndexName(name) {
 			http.Error(w, "invalid doc schema name", http.StatusBadRequest)
 			return
 		}
+
 		c.mu.Lock()
 		got := c.put(body)
 		c.mu.Unlock()
+
 		if got != hash {
 			http.Error(w, "address mismatch", http.StatusBadRequest)
 			return
 		}
+
 		w.WriteHeader(http.StatusOK)
 	default:
 		http.Error(w, "method", http.StatusMethodNotAllowed)
@@ -359,6 +402,7 @@ func validIndexName(name string) bool {
 	return id != "" && !strings.ContainsAny(id, "/.")
 }
 
+// writeRoot serves the update of the root.
 func (c *Cloud) writeRoot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Broadcast  bool   `json:"broadcast"`
@@ -369,30 +413,38 @@ func (c *Cloud) writeRoot(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+
 	c.mu.Lock()
 	if body.Generation != c.generation {
 		c.mu.Unlock()
 		http.Error(w, "generation moved", http.StatusPreconditionFailed)
+
 		return
 	}
+
 	if _, ok := c.blobs[body.Hash]; !ok {
 		c.mu.Unlock()
 		http.Error(w, "root index is not stored", http.StatusBadRequest)
+
 		return
 	}
+
 	c.rootHash = body.Hash
 	c.generation++
 	gen := c.generation
+
 	conns := make([]*websocket.Conn, 0, len(c.sockets))
 	for conn := range c.sockets {
 		conns = append(conns, conn)
 	}
 	c.mu.Unlock()
+
 	if body.Broadcast {
 		for _, conn := range conns {
 			_ = conn.Write(context.WithoutCancel(r.Context()), websocket.MessageText, []byte(SyncComplete("", "")))
 		}
 	}
+
 	_, _ = fmt.Fprintf(w, `{"hash":%q,"generation":%d}`, body.Hash, gen)
 }
 
@@ -403,28 +455,34 @@ func (c *Cloud) acceptSocket(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
+
 	c.mu.Lock()
 	c.sockets[conn] = struct{}{}
 	c.mu.Unlock()
+
 	select {
 	case c.accepted <- struct{}{}:
 	default:
 	}
+
 	ctx := context.WithoutCancel(r.Context())
 	for {
 		if _, _, err := conn.Read(ctx); err != nil {
 			break
 		}
 	}
+
 	c.mu.Lock()
 	delete(c.sockets, conn)
 	c.mu.Unlock()
+
 	_ = conn.CloseNow()
 }
 
 // WaitSocket waits until the double has registered a notification socket.
 func (c *Cloud) WaitSocket(tb testing.TB) {
 	tb.Helper()
+
 	select {
 	case <-c.accepted:
 	case <-time.After(Slack):
@@ -435,28 +493,34 @@ func (c *Cloud) WaitSocket(tb testing.TB) {
 // Broadcast sends frame to every notification socket.
 func (c *Cloud) Broadcast(frame string) int {
 	c.mu.Lock()
+
 	conns := make([]*websocket.Conn, 0, len(c.sockets))
 	for conn := range c.sockets {
 		conns = append(conns, conn)
 	}
 	c.mu.Unlock()
+
 	for _, conn := range conns {
 		_ = conn.Write(context.Background(), websocket.MessageText, []byte(frame))
 	}
+
 	return len(conns)
 }
 
 // DropSockets closes every notification socket from the double's side.
 func (c *Cloud) DropSockets() int {
 	c.mu.Lock()
+
 	conns := make([]*websocket.Conn, 0, len(c.sockets))
 	for conn := range c.sockets {
 		conns = append(conns, conn)
 	}
 	c.mu.Unlock()
+
 	for _, conn := range conns {
 		_ = conn.Close(websocket.StatusGoingAway, "maintenance")
 	}
+
 	return len(conns)
 }
 
@@ -474,6 +538,7 @@ var tokenExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) //nolint:gocheckno
 // tokens apart.
 func UserToken(tb testing.TB, nonce string) string {
 	tb.Helper()
+
 	claims, err := json.Marshal(map[string]any{
 		"exp":       tokenExpiry.Unix(),
 		"level":     "connect",
@@ -485,7 +550,9 @@ func UserToken(tb testing.TB, nonce string) string {
 	if err != nil {
 		tb.Fatal(err)
 	}
+
 	enc := base64.RawURLEncoding.EncodeToString
+
 	return enc([]byte(`{"alg":"none"}`)) + "." + enc(claims) + "." + enc([]byte("sig"))
 }
 
@@ -504,7 +571,9 @@ func NewStore() *Store { return &Store{m: map[rmcloud.SecretName]string{}} }
 func (s *Store) Secret(_ context.Context, which rmcloud.SecretName) (string, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	v, ok := s.m[which]
+
 	return v, ok, nil
 }
 
@@ -512,7 +581,9 @@ func (s *Store) Secret(_ context.Context, which rmcloud.SecretName) (string, boo
 func (s *Store) Save(_ context.Context, which rmcloud.SecretName, value string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	s.m[which] = value
+
 	return nil
 }
 
@@ -520,7 +591,9 @@ func (s *Store) Save(_ context.Context, which rmcloud.SecretName, value string) 
 func (s *Store) Forget(_ context.Context, which rmcloud.SecretName) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	delete(s.m, which)
+
 	return nil
 }
 
@@ -528,6 +601,8 @@ func (s *Store) Forget(_ context.Context, which rmcloud.SecretName) error {
 func (s *Store) Has(which rmcloud.SecretName) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
 	_, ok := s.m[which]
+
 	return ok
 }

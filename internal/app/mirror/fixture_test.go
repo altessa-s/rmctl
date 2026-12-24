@@ -23,6 +23,7 @@ import (
 	"github.com/altessa-s/rmctl/internal/porttest"
 )
 
+// errBoom is the error the test doubles return when a test makes them fail.
 var errBoom = errors.New("boom")
 
 // dir is the mirrored directory of every fixture.
@@ -51,17 +52,21 @@ type fixture struct {
 // mirrored from /m; renders false is rmctl-lite.
 func setup(t *testing.T, renders bool, docs ...porttest.Doc) *fixture {
 	t.Helper()
+
 	c := porttest.NewCloud()
 	c.Add(append([]porttest.Doc{{ID: "f0aaaaaa", Name: "Papers", Folder: true}}, docs...)...)
+
 	files := porttest.NewMemFiles()
 	if err := files.MkdirAll(dir); err != nil {
 		t.Fatal(err)
 	}
+
 	c.ReadLocal = func(path string) ([]byte, error) {
 		b, ok := files.File(path)
 		if !ok {
 			return nil, porttest.ErrNoFile
 		}
+
 		return b, nil
 	}
 	f := &fixture{
@@ -70,6 +75,7 @@ func setup(t *testing.T, renders bool, docs ...porttest.Doc) *fixture {
 		spec: port.MirrorSpec{Name: "papers", Dir: dir, Folder: "/Papers"},
 	}
 	f.engine = f.build(renders, porttest.NewClock(now))
+
 	return f
 }
 
@@ -84,6 +90,7 @@ func (f *fixture) deps(renders bool, timer port.Timer) mirror.Deps {
 	lib := library.New(f.cloud, f.cloud, f.cloud)
 	archiver := porttest.NewArchiver(f.files)
 	clk := porttest.NewClock(now)
+
 	return mirror.Deps{
 		Library:   lib,
 		Writer:    write.New(lib, f.cloud, f.cloud, f.files, f.pdf, archiver, porttest.NewIDs("n"), clk),
@@ -96,11 +103,14 @@ func (f *fixture) deps(renders bool, timer port.Timer) mirror.Deps {
 // pdfFile writes a local PDF of pages pages at rel, written at when.
 func (f *fixture) pdfFile(rel, body string, pages int, when time.Time) {
 	f.t.Helper()
+
 	path := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := f.files.MkdirAll(filepath.Dir(path)); err != nil {
 		f.t.Fatal(err)
 	}
+
 	f.files.Write(path, []byte(body))
+
 	f.pdf.Counts[path] = pages
 	if !when.IsZero() {
 		if err := f.files.SetModTime(path, when); err != nil {
@@ -112,42 +122,51 @@ func (f *fixture) pdfFile(rel, body string, pages int, when time.Time) {
 // epubFile writes a local EPUB at rel.
 func (f *fixture) epubFile(rel, body string) {
 	f.t.Helper()
+
 	path := filepath.Join(dir, filepath.FromSlash(rel))
 	if err := f.files.MkdirAll(filepath.Dir(path)); err != nil {
 		f.t.Fatal(err)
 	}
+
 	f.files.Write(path, []byte("PK\x03\x04"+body))
 }
 
 // pass makes a pass with opts and fails the test on a pass-level error.
 func (f *fixture) pass(opts port.MirrorRunOptions) port.MirrorPass {
 	f.t.Helper()
+
 	p, err := f.engine.Pass(f.t.Context(), f.spec, opts)
 	if err != nil {
 		f.t.Fatalf("pass: %v\n%s", err, actions(p))
 	}
+
 	return p
 }
 
 // actions lists a pass's actions as "kind path [to]".
 func actions(p port.MirrorPass) string {
 	var out []string
+
 	for _, a := range p.Actions {
 		s := string(a.Kind) + " " + a.Path
 		if a.To != "" {
 			s += " -> " + a.To
 		}
+
 		if a.Err != nil {
 			s += " !" + a.Err.Error()
 		}
+
 		out = append(out, s)
 	}
+
 	return strings.Join(out, "\n")
 }
 
 // want fails unless the pass did exactly the actions want.
 func want(t *testing.T, p port.MirrorPass, lines ...string) {
 	t.Helper()
+
 	if got := actions(p); got != strings.Join(lines, "\n") {
 		t.Fatalf("actions:\n%s\nwant:\n%s", got, strings.Join(lines, "\n"))
 	}
@@ -162,25 +181,30 @@ func (f *fixture) local(rel string) (string, bool) {
 // doc is the document of name below /Papers, at any depth.
 func (f *fixture) doc(name string) (domain.Item, bool) {
 	f.t.Helper()
+
 	tree, _, err := library.New(f.cloud, f.cloud, f.cloud).Load(f.t.Context())
 	if err != nil {
 		f.t.Fatal(err)
 	}
+
 	for _, it := range tree.Items() {
 		if it.Name == name && !it.Kind.IsFolder() {
 			return it, true
 		}
 	}
+
 	return domain.Item{}, false
 }
 
 // path is the library path of the item id, and whether it is in the trash.
 func (f *fixture) path(id domain.ItemID) (string, bool) {
 	f.t.Helper()
+
 	tree, _, err := library.New(f.cloud, f.cloud, f.cloud).Load(f.t.Context())
 	if err != nil {
 		f.t.Fatal(err)
 	}
+
 	return tree.Path(id), tree.IsTrashed(id)
 }
 
@@ -189,10 +213,12 @@ func (f *fixture) path(id domain.ItemID) (string, bool) {
 func (f *fixture) replace(d porttest.Doc) {
 	f.t.Helper()
 	records := f.cloud.Records()
+
 	i := slices.IndexFunc(records, func(r domain.Record) bool { return r.ID == d.ID })
 	if i < 0 {
 		f.t.Fatalf("no record %s", d.ID)
 	}
+
 	records[i] = f.cloud.Record(d)
 	f.cloud.SetRoot(records)
 }
@@ -205,14 +231,17 @@ func (f *fixture) drop(id domain.ItemID) {
 // journal is the directory's journal, decoded loosely.
 func (f *fixture) journal() map[string]any {
 	f.t.Helper()
+
 	b, ok := f.files.File(filepath.Join(dir, domain.MirrorJournalName))
 	if !ok {
 		return nil
 	}
+
 	var j map[string]any
 	if err := json.Unmarshal(b, &j); err != nil {
 		f.t.Fatal(err)
 	}
+
 	return j
 }
 
@@ -222,6 +251,8 @@ func (f *fixture) items() map[string]any {
 	if j == nil {
 		return nil
 	}
+
 	items, _ := j["items"].(map[string]any)
+
 	return items
 }

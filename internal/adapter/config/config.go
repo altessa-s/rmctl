@@ -33,6 +33,7 @@ const appDir = "rmctl"
 // tokenFile is the name of the token file inside a profile's directory.
 const tokenFile = "token.json"
 
+// profileName is the form of a profile name.
 var profileName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // ErrProfile means a profile name is not a safe directory name.
@@ -83,10 +84,12 @@ func SystemDirs() (BaseDirs, error) {
 	if err != nil {
 		return BaseDirs{}, fmt.Errorf("find the configuration directory: %w", err)
 	}
+
 	cache, err := os.UserCacheDir()
 	if err != nil {
 		return BaseDirs{}, fmt.Errorf("find the cache directory: %w", err)
 	}
+
 	return BaseDirs{Config: cfg, Cache: cache}, nil
 }
 
@@ -107,60 +110,76 @@ func LoadFrom(env map[string]string, profileFlag string, dirs BaseDirs, read Rea
 	if profile == "" {
 		profile = env[EnvProfile]
 	}
+
 	if profile == "" {
 		profile = DefaultProfile
 	}
+
 	if !profileName.MatchString(profile) {
 		return Config{}, fmt.Errorf("profile %q: %w", profile, ErrProfile)
 	}
+
 	configRoot := env[EnvConfigDir]
 	if configRoot == "" {
 		if dirs.Config == "" {
 			return Config{}, errors.New("no configuration directory: set " + EnvConfigDir)
 		}
+
 		configRoot = filepath.Join(dirs.Config, appDir)
 	}
+
 	cacheDir := env[EnvCacheDir]
 	if cacheDir == "" {
 		if dirs.Cache == "" {
 			return Config{}, errors.New("no cache directory: set " + EnvCacheDir)
 		}
+
 		cacheDir = filepath.Join(dirs.Cache, appDir)
 	}
+
 	endpoints, err := rmcloud.FromEnvironment(env)
 	if err != nil {
 		return Config{}, fmt.Errorf("hosts: %w", err)
 	}
+
 	configPath := env[EnvConfigFile]
 	if configPath == "" {
 		configPath = filepath.Join(configRoot, configFile)
 	}
+
 	var file File
+
 	if read != nil {
 		data, exists, rerr := read(configPath)
 		if rerr != nil {
 			return Config{}, rerr
 		}
+
 		if exists {
 			if file, err = ParseFile(data); err != nil {
 				return Config{}, fmt.Errorf("%s: %w", configPath, err)
 			}
 		}
 	}
+
 	backend, source, err := backendOf(env, file, profile)
 	if err != nil {
 		return Config{}, err
 	}
+
 	ttl, offline, err := cacheOf(env, file, profile)
 	if err != nil {
 		return Config{}, err
 	}
+
 	budgets, err := budgetsOf(env, file)
 	if err != nil {
 		return Config{}, err
 	}
+
 	configDir := filepath.Join(configRoot, profile)
 	_, table := file.Profiles[profile]
+
 	return Config{
 		ConfigRoot:      configRoot,
 		ProfileTable:    table,
@@ -183,10 +202,12 @@ func LoadFrom(env map[string]string, profileFlag string, dirs BaseDirs, read Rea
 // Environ is the process environment as a map, for Load.
 func Environ() map[string]string {
 	env := map[string]string{}
+
 	for _, kv := range os.Environ() {
 		if key, value, ok := strings.Cut(kv, "="); ok {
 			env[key] = value
 		}
 	}
+
 	return env
 }

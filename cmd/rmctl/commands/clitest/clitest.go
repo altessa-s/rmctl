@@ -56,20 +56,25 @@ func Item(s Spec) domain.Item {
 	if s.Kind.IsFolder() {
 		meta["type"] = domain.TypeCollection
 	}
+
 	if s.Trashed {
 		meta["parent"] = string(domain.TrashID)
 	}
+
 	if !s.Modified.IsZero() {
 		meta["lastModified"] = fmt.Sprint(s.Modified.UnixMilli())
 	}
+
 	data, err := json.Marshal(meta)
 	if err != nil {
 		panic(err)
 	}
+
 	md, err := domain.ParseMetadata(data)
 	if err != nil {
 		panic(err)
 	}
+
 	files := []domain.File{{Name: s.ID + ".metadata", Hash: "h-meta-" + s.ID, Size: int64(len(data))}}
 	switch s.Kind {
 	case domain.KindFolder:
@@ -84,6 +89,7 @@ func Item(s Spec) domain.Item {
 	case domain.KindNotebook:
 		files = append(files, domain.File{Name: s.ID + "/p1.rm", Hash: "h-rm-" + s.ID, Size: pageSize})
 	}
+
 	return domain.NewItem(domain.Record{ID: domain.ItemID(s.ID), Hash: "h-" + s.ID}, files, md, s.Tags)
 }
 
@@ -94,6 +100,7 @@ func Tree(specs ...Spec) *domain.Tree {
 	for _, s := range specs {
 		items = append(items, Item(s))
 	}
+
 	return domain.NewTree(1, items)
 }
 
@@ -106,6 +113,7 @@ func Tree(specs ...Spec) *domain.Tree {
 //	Old [pdf]         d-old    (trashed)
 func Library() *domain.Tree {
 	mod := time.Date(2026, 10, 31, 12, 0, 0, 0, time.UTC)
+
 	return Tree(
 		Spec{ID: BooksID, Name: "Books", Kind: domain.KindFolder, Modified: mod},
 		Spec{ID: NovelID, Name: "Novel", Parent: BooksID, Kind: domain.KindEPUB, Pinned: true, Tags: []string{"fiction"}, Modified: mod},
@@ -145,16 +153,20 @@ type Options struct {
 // commands build returns, with svc behind them.
 func Exec(t testing.TB, svc cliutil.Services, opts Options, build func(env *cliutil.Env) []*cobra.Command, args ...string) Result {
 	t.Helper()
+
 	var out, errOut bytes.Buffer
+
 	streams := cliutil.Streams{
 		In: strings.NewReader(opts.Stdin), Out: &out, Err: &errOut, IsTerminal: opts.Terminal,
 		OutTerminal: opts.OutTerminal, OutColor: opts.OutTerminal, Width: opts.Width,
 		Getenv: func(key string) string { return opts.Env[key] }, Renders: opts.Renders,
 	}
+
 	factory := opts.Factory
 	if factory == nil {
 		factory = cliutil.Fixed(svc)
 	}
+
 	env := cliutil.NewEnv(streams, factory)
 	root := &cobra.Command{Use: "rmctl", SilenceUsage: true, SilenceErrors: true}
 	root.SetIn(streams.In)
@@ -162,20 +174,26 @@ func Exec(t testing.TB, svc cliutil.Services, opts Options, build func(env *cliu
 	root.SetErr(env.Streams.Err)
 	root.SetFlagErrorFunc(cliutil.FlagError)
 	cliutil.AddPersistentFlags(root, env)
+
 	for _, c := range build(env) {
 		if c.GroupID != "" && !root.ContainsGroup(c.GroupID) {
 			root.AddGroup(&cobra.Group{ID: c.GroupID, Title: c.GroupID})
 		}
+
 		root.AddCommand(c)
 	}
+
 	root.SetArgs(args)
+
 	ctx := opts.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	err := cliutil.Interrupted(ctx, root.ExecuteContext(ctx))
 	if closeErr := env.Close(); err == nil {
 		err = closeErr
 	}
+
 	return Result{Out: out.String(), Err: errOut.String(), Code: cliutil.ExitCode(err), Error: err}
 }

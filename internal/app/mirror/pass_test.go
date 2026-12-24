@@ -27,26 +27,33 @@ func TestPassUploadsNewFiles(t *testing.T) {
 	f.files.Write(filepath.Join(dir, "~$draft.pdf"), []byte("%PDF"))
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "upload Paper.pdf", "upload Книги/Книга.epub")
+
 	if p.Err != nil || p.Pending != 0 || p.Lite {
 		t.Fatalf("%+v", p)
 	}
+
 	paper, ok := f.doc("Paper")
 	if !ok {
 		t.Fatal("Paper was not uploaded")
 	}
+
 	if path, _ := f.path(paper.ID); path != "/Papers/Paper" {
 		t.Fatalf("Paper went to %s", path)
 	}
+
 	book, ok := f.doc("Книга")
 	if !ok || book.Kind != domain.KindEPUB {
 		t.Fatalf("%+v %v", book, ok)
 	}
+
 	if path, _ := f.path(book.ID); path != "/Papers/Книги/Книга" {
 		t.Fatalf("the book went to %s", path)
 	}
+
 	if len(f.items()) != 2 || f.journal()["folder"] != "f0aaaaaa" {
 		t.Fatalf("journal: %v", f.journal())
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{}))
 }
 
@@ -66,13 +73,16 @@ func TestPassAdoptsAndDraws(t *testing.T) {
 	f.pdfFile("Clean.pdf", "%PDF clean", 1, time10)
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "adopt Clean.pdf", "adopt Paper.pdf", "draw Paper.pdf -> _annotated/Paper.pdf")
+
 	got, ok := f.local("_annotated/Paper.pdf")
 	if !ok || !strings.HasPrefix(got, "PDF d1aaaaaa fresh a4") {
 		t.Fatalf("the drawing: %q %v", got, ok)
 	}
+
 	if _, ok := f.local("_annotated/Clean.pdf"); ok {
 		t.Fatal("a document without annotations was drawn")
 	}
+
 	if len(f.cloud.Records()) != 4 {
 		t.Fatal("an adoption uploaded something")
 	}
@@ -101,11 +111,14 @@ func TestPassUpdatesContent(t *testing.T) {
 	f.pdfFile("Paper.pdf", "%PDF two", 1, time10.Add(time10s/2))
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "update Paper.pdf", "draw Paper.pdf -> _annotated/Paper.pdf")
+
 	paper, _ := f.doc("Paper")
+
 	pdf, _ := paper.File("pdf")
 	if body, _ := f.cloud.Blob(pdf.Hash); string(body) != "%PDF two" {
 		t.Fatalf("the PDF is %q", body)
 	}
+
 	if !domain.Annotated(paper) {
 		t.Fatal("the annotations were lost")
 	}
@@ -116,6 +129,7 @@ func TestPassUpdatesContent(t *testing.T) {
 	f.pdfFile("Paper.pdf", "%PDF three", 2, time10.Add(time10s*3/4))
 	p = f.pass(port.MirrorRunOptions{})
 	want(t, p, "conflict Paper.pdf", "draw Paper.pdf -> _annotated/Paper.pdf")
+
 	if !strings.Contains(p.Actions[0].Detail, "the PDF has 2 pages, it had 1") {
 		t.Fatalf("detail: %q", p.Actions[0].Detail)
 	}
@@ -129,11 +143,13 @@ func TestPassRefusesToDropAnnotations(t *testing.T) {
 	f.pdfFile("Paper.pdf", "%PDF one", 2, time10)
 	f.pass(port.MirrorRunOptions{})
 	f.pdfFile("Paper.pdf", "%PDF short", 1, time10.Add(time10s/2))
+
 	p, err := f.engine.Pass(t.Context(), f.spec, port.MirrorRunOptions{})
 	if err == nil || p.Pending != 1 || !errors.Is(p.Actions[0].Err, domain.ErrAnnotationsDropped) ||
 		!strings.Contains(p.Actions[0].Err.Error(), "--drop-annotations") {
 		t.Fatalf("%v\n%s", err, actions(p))
 	}
+
 	if j := f.journal(); j["last_error"] == nil || j["pending"] != float64(1) {
 		t.Fatalf("journal: %v", j)
 	}
@@ -150,14 +166,18 @@ func TestPassReplacesAnUnannotatedEPUB(t *testing.T) {
 	f.epubFile("Book.epub", "two, longer")
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "replace Book.epub")
+
 	if p.Pending != 0 || !strings.Contains(p.Actions[0].Detail, "replaced whole") {
 		t.Fatalf("%+v", p)
 	}
+
 	after, _ := f.doc("Book")
+
 	epub, _ := after.File("epub")
 	if body, _ := f.cloud.Blob(epub.Hash); string(body) != "PK\x03\x04two, longer" || after.ID != before.ID {
 		t.Fatalf("%q %s %s", body, after.ID, before.ID)
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{}))
 }
 
@@ -171,10 +191,13 @@ func TestPassSkipsAnAnnotatedEPUB(t *testing.T) {
 	f.epubFile("Book.epub", "two, longer")
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "skip Book.epub")
+
 	if p.Pending != 1 || !strings.Contains(p.Actions[0].Detail, "would lose its annotations") {
 		t.Fatalf("%+v", p)
 	}
+
 	book, _ := f.doc("Book")
+
 	epub, _ := book.File("epub")
 	if body, _ := f.cloud.Blob(epub.Hash); string(body) != "PK\x03\x04one" {
 		t.Fatalf("the EPUB was replaced: %q", body)
@@ -188,6 +211,7 @@ func TestPassReplaceFails(t *testing.T) {
 	f.epubFile("Book.epub", "one")
 	f.pass(port.MirrorRunOptions{})
 	f.epubFile("Book.epub", "two, longer")
+
 	f.cloud.Fail["CommitRoot"] = errBoom
 	if p, err := f.engine.Pass(t.Context(), f.spec, port.MirrorRunOptions{}); !errors.Is(err, errBoom) || p.Pending != 1 {
 		t.Fatalf("%v\n%s", err, actions(p))
@@ -220,9 +244,11 @@ func TestPassFollowsRenames(t *testing.T) {
 	f.pass(port.MirrorRunOptions{})
 	f.replace(porttest.Doc{ID: "d1aaaaaa", Name: "Paper (read)", Parent: "f1aaaaaa", Ext: "pdf", Body: []byte("%PDF one"), RM: true})
 	want(t, f.pass(port.MirrorRunOptions{}), "move-local Paper.pdf -> Read/Paper (read).pdf")
+
 	if _, ok := f.local("Read/Paper (read).pdf"); !ok {
 		t.Fatal("the file did not move")
 	}
+
 	if _, ok := f.local("_annotated/Read/Paper (read).pdf"); !ok {
 		t.Fatal("the drawing did not move")
 	}
@@ -231,11 +257,14 @@ func TestPassFollowsRenames(t *testing.T) {
 	if err := f.files.Remove(filepath.Join(dir, "Other.pdf")); err != nil {
 		t.Fatal(err)
 	}
+
 	f.pdfFile("New/Renamed.pdf", body, 1, time10)
 	want(t, f.pass(port.MirrorRunOptions{}), "move-cloud Other.pdf -> New/Renamed.pdf")
+
 	if path, _ := f.path("d2aaaaaa"); path != "/Papers/New/Renamed" {
 		t.Fatalf("the document is at %s", path)
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{}))
 }
 
@@ -243,6 +272,7 @@ func TestPassFollowsRenames(t *testing.T) {
 // deleted on the tablet moves its file and drawing into .rmctl-removed.
 func TestPassCarriesDeletions(t *testing.T) {
 	t.Parallel()
+
 	f := setup(t, true,
 		porttest.Doc{ID: "d1aaaaaa", Name: "A", Parent: "f0aaaaaa", Ext: "pdf", Body: []byte("%PDF a"), RM: true},
 		porttest.Doc{ID: "d2aaaaaa", Name: "B", Parent: "f0aaaaaa", Ext: "pdf", Body: []byte("%PDF b")},
@@ -252,22 +282,29 @@ func TestPassCarriesDeletions(t *testing.T) {
 	for _, n := range []string{"A", "B", "C", "D"} {
 		f.pdfFile(n+".pdf", "%PDF "+strings.ToLower(n), 1, time10)
 	}
+
 	f.pass(port.MirrorRunOptions{})
 	f.drop("d1aaaaaa")
+
 	if err := f.files.Remove(filepath.Join(dir, "B.pdf")); err != nil {
 		t.Fatal(err)
 	}
+
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "remove A.pdf -> .rmctl-removed/A.pdf", "trash B.pdf")
+
 	if _, ok := f.local(".rmctl-removed/A.pdf"); !ok {
 		t.Fatal("A was not moved aside")
 	}
+
 	if _, ok := f.local(".rmctl-removed/_annotated/A.pdf"); !ok {
 		t.Fatal("A's drawing was not moved aside")
 	}
+
 	if _, trashed := f.path("d2aaaaaa"); !trashed {
 		t.Fatal("B is not in the trash")
 	}
+
 	if len(f.items()) != 2 {
 		t.Fatalf("journal: %v", f.items())
 	}
@@ -282,37 +319,47 @@ func TestPassCarriesDeletions(t *testing.T) {
 // unless forced; --no-delete detaches instead.
 func TestPassGuardsDeletions(t *testing.T) {
 	t.Parallel()
+
 	docs := []porttest.Doc{}
 	for _, n := range []string{"A", "B", "C"} {
 		docs = append(docs, porttest.Doc{ID: domain.ItemID("d" + strings.ToLower(n) + "aaaaaa"), Name: n, Parent: "f0aaaaaa", Ext: "pdf"})
 	}
+
 	f := setup(t, true, docs...)
 	for _, n := range []string{"A", "B", "C"} {
 		f.pdfFile(n+".pdf", "%PDF "+n, 1, time10)
 	}
+
 	f.pdfFile("Keep.pdf", "%PDF keep", 1, time10)
 	f.pass(port.MirrorRunOptions{})
+
 	for _, n := range []string{"A", "B", "C"} {
 		if err := f.files.Remove(filepath.Join(dir, n+".pdf")); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "refuse A.pdf", "refuse B.pdf", "refuse C.pdf")
+
 	if p.Pending != 3 || !strings.Contains(p.Actions[0].Detail, "more than half of the 4 documents") {
 		t.Fatalf("%+v", p.Actions[0])
 	}
+
 	if _, trashed := f.path("daaaaaaa"); trashed {
 		t.Fatal("a refused deletion was carried out")
 	}
+
 	want(t, f.pass(port.MirrorRunOptions{ForceDelete: true}), "trash A.pdf", "trash B.pdf", "trash C.pdf")
 
 	// An empty directory, as an unmounted drive is.
 	if err := f.files.Remove(filepath.Join(dir, "Keep.pdf")); err != nil {
 		t.Fatal(err)
 	}
+
 	p = f.pass(port.MirrorRunOptions{})
 	want(t, p, "refuse Keep.pdf")
+
 	if !strings.Contains(p.Actions[0].Detail, "local directory is empty") {
 		t.Fatal(p.Actions[0].Detail)
 	}
@@ -320,6 +367,7 @@ func TestPassGuardsDeletions(t *testing.T) {
 	f.spec.NoDelete = true
 	want(t, f.pass(port.MirrorRunOptions{}), "detach Keep.pdf")
 	want(t, f.pass(port.MirrorRunOptions{}))
+
 	if keep, ok := f.doc("Keep"); !ok || keep.TrashedHere() {
 		t.Fatal("the detached document went")
 	}
@@ -335,9 +383,11 @@ func TestPassGuardsAnEmptiedFolder(t *testing.T) {
 	f.drop("d1aaaaaa")
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "refuse A.pdf")
+
 	if !strings.Contains(p.Actions[0].Detail, "cloud folder is empty") {
 		t.Fatal(p.Actions[0].Detail)
 	}
+
 	if _, ok := f.local("A.pdf"); !ok {
 		t.Fatal("the file went")
 	}
@@ -359,6 +409,7 @@ func TestPassPullsNew(t *testing.T) {
 	want(t, f.pass(port.MirrorRunOptions{}))
 	f.drop("d1aaaaaa")
 	want(t, f.pass(port.MirrorRunOptions{}), "remove _annotated/Meetings/Retro.pdf")
+
 	if _, ok := f.local(".rmctl-removed/_annotated/Meetings/Retro.pdf"); !ok {
 		t.Fatal("the drawing was not moved aside")
 	}
@@ -372,9 +423,11 @@ func TestPassDryRun(t *testing.T) {
 	f.pdfFile("New.pdf", "%PDF new", 1, time10)
 	p := f.pass(port.MirrorRunOptions{DryRun: true})
 	want(t, p, "upload New.pdf", "adopt Paper.pdf", "draw Paper.pdf -> _annotated/Paper.pdf")
+
 	if !p.DryRun || f.journal() != nil || len(f.cloud.Records()) != 2 {
 		t.Fatalf("a dry run changed something: %v %d", f.journal(), len(f.cloud.Records()))
 	}
+
 	if _, ok := f.local("_annotated/Paper.pdf"); ok {
 		t.Fatal("a dry run drew")
 	}
@@ -388,10 +441,38 @@ func TestPassLiteExports(t *testing.T) {
 	f.pdfFile("Paper.pdf", "%PDF one", 1, time10)
 	p := f.pass(port.MirrorRunOptions{})
 	want(t, p, "adopt Paper.pdf", "export Paper.pdf -> _annotated/Paper.rmdoc")
+
 	if !p.Lite {
 		t.Fatal("not lite")
 	}
+
 	if _, ok := f.local("_annotated/Paper.rmdoc"); !ok {
 		t.Fatal("no archive")
 	}
+}
+
+// TestWholeLibraryEmptyRoot pins that a pass refuses to mirror an empty cloud root over a whole-library folder, even with ForceDelete.
+func TestWholeLibraryEmptyRoot(t *testing.T) {
+	t.Parallel()
+	f := setup(t, false, porttest.Doc{ID: "d1aaaaaa", Name: "A", Ext: "pdf"})
+	f.spec.Folder = "/"
+	f.pdfFile("A.pdf", "%pdf d1aaaaaa", 1, time10)
+	want(t, f.pass(port.MirrorRunOptions{}), "adopt A.pdf")
+	f.cloud = porttest.NewCloud()
+
+	f.engine = f.build(false, porttest.NewClock(now))
+	for _, force := range []bool{false, true} {
+		p, err := f.engine.Pass(t.Context(), f.spec, port.MirrorRunOptions{ForceDelete: force})
+		if !errors.Is(err, port.ErrMirrorRefused) || len(p.Actions) != 0 {
+			t.Fatalf("force=%v: %+v %v", force, p, err)
+		}
+
+		if _, ok := f.local("A.pdf"); !ok || len(f.items()) != 1 {
+			t.Fatal("lost the file or journal entry")
+		}
+	}
+
+	f.cloud.SetRoot(nil)
+	want(t, f.pass(port.MirrorRunOptions{}), "refuse A.pdf")
+	want(t, f.pass(port.MirrorRunOptions{ForceDelete: true}), "remove A.pdf -> .rmctl-removed/A.pdf")
 }

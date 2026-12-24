@@ -16,6 +16,8 @@ import (
 	"testing"
 )
 
+// module is the import path prefix of this module, which TestLayers strips to get a path relative
+// to the root.
 const module = "github.com/altessa-s/rmctl/"
 
 // transport is rmcloud-go. The domain, the ports, the use cases and the
@@ -45,6 +47,8 @@ const (
 	configFormat = "github.com/pelletier/go-toml/v2"
 )
 
+// rule is the import policy of one package: the module packages it may import and the outside
+// packages it may not.
 type rule struct {
 	// allow are the packages of this module the layer may import, relative
 	// to the module root.
@@ -53,6 +57,8 @@ type rule struct {
 	forbid []string
 }
 
+// useCase returns the rule of an application package: the domain, the ports and the listed sibling
+// use cases, and none of the format, transport, UI or OS-binding libraries.
 func useCase(allow ...string) rule {
 	return rule{
 		allow:  append([]string{"internal/domain", "internal/port"}, allow...),
@@ -64,11 +70,13 @@ func useCase(allow ...string) rule {
 // stands on, and none of the others ("" for none).
 func adapter(own string) rule {
 	r := rule{allow: []string{"internal/domain", "internal/port"}, forbid: []string{"github.com/spf13/cobra"}}
+
 	for _, framework := range []string{transport, pageFormat, archiveFormat, renderLib, keychainLib, configFormat, fileWatcher} {
 		if framework != own {
 			r.forbid = append(r.forbid, framework)
 		}
 	}
+
 	return r
 }
 
@@ -81,6 +89,8 @@ func command() rule {
 	}
 }
 
+// layers maps every package of the module to its import rule, so a new package without a rule fails
+// TestEveryPackageHasALayer.
 var layers = map[string]rule{
 	"internal/domain": {forbid: []string{"os", "syscall", "log/slog", "net", "net/http", "io/fs", transport, pageFormat, archiveFormat, renderLib}},
 	"internal/port":   {allow: []string{"internal/domain"}, forbid: []string{"os", "net/http", transport, pageFormat, archiveFormat, renderLib}},
@@ -103,15 +113,22 @@ var layers = map[string]rule{
 	"internal/app/prefetch": useCase("internal/app/library"),
 	"internal/app/mirror":   useCase("internal/app/library", "internal/app/fetch"),
 
-	"internal/adapter/cloud":      adapter(transport),
-	"internal/adapter/config":     {allow: []string{"internal/domain", "internal/adapter/flock"}, forbid: []string{keychainLib}},
-	"internal/adapter/secretfile": adapter(transport),
+	"internal/adapter/cloud":  adapter(transport),
+	"internal/adapter/config": {allow: []string{"internal/domain", "internal/adapter/flock", "internal/adapter/fsdir"}, forbid: []string{keychainLib}},
+	"internal/adapter/secretfile": func() rule {
+		r := adapter(transport)
+		r.allow = append(r.allow, "internal/adapter/flock")
+
+		return r
+	}(),
 	"internal/adapter/localfs": func() rule {
 		r := adapter("")
 		r.allow = append(r.allow, "internal/adapter/flock")
+
 		return r
 	}(),
 	"internal/adapter/flock":      adapter(""),
+	"internal/adapter/fsdir":      adapter(""),
 	"internal/adapter/autostart":  adapter(""),
 	"internal/adapter/fswatch":    adapter(fileWatcher),
 	"internal/adapter/pdf":        adapter(""),
@@ -127,6 +144,7 @@ var layers = map[string]rule{
 	"internal/adapter/keychain": func() rule {
 		r := adapter(transport)
 		r.allow = append(r.allow, "internal/adapter/keychain/system")
+
 		return r
 	}(),
 	"internal/adapter/keychain/system": adapter(keychainLib),
@@ -175,26 +193,34 @@ var layers = map[string]rule{
 	"cmd/rmctl/commands/clitest": {allow: []string{"internal/domain", "internal/port", "cmd/rmctl/commands/cliutil", "cmd/rmctl/commands/output"}},
 }
 
+// forbidden reports whether imp is one of forbid, or sits below a forbidden third-party module
+// path.
 func forbidden(forbid []string, imp string) bool {
 	return slices.ContainsFunc(forbid, func(f string) bool {
 		return imp == f || (strings.Contains(f, ".") && strings.HasPrefix(imp, f+"/"))
 	})
 }
 
+// TestLayers pins that no package imports a module package or an outside library its rule in layers
+// does not allow.
 func TestLayers(t *testing.T) {
 	t.Parallel()
+
 	for name, rule := range layers {
 		pkg, err := build.ImportDir(filepath.FromSlash(name), 0)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
+
 		for _, imp := range pkg.Imports {
 			if own, ok := strings.CutPrefix(imp, module); ok {
 				if !slices.Contains(rule.allow, own) {
 					t.Errorf("%s imports %s", name, own)
 				}
+
 				continue
 			}
+
 			if forbidden(rule.forbid, imp) {
 				t.Errorf("%s imports %s", name, imp)
 			}
@@ -206,15 +232,18 @@ func TestLayers(t *testing.T) {
 // port doubles, the emulated cloud or the command doubles.
 func TestTestSupportStaysInTests(t *testing.T) {
 	t.Parallel()
+
 	support := []string{"internal/porttest", "internal/clouddouble", "cmd/rmctl/commands/clitest"}
 	for name := range layers {
 		if slices.Contains(support, name) {
 			continue
 		}
+
 		pkg, err := build.ImportDir(filepath.FromSlash(name), 0)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		for _, imp := range pkg.Imports {
 			if own, ok := strings.CutPrefix(imp, module); ok && slices.Contains(support, own) {
 				t.Errorf("%s imports test support %s", name, own)
@@ -223,21 +252,28 @@ func TestTestSupportStaysInTests(t *testing.T) {
 	}
 }
 
+// TestEveryPackageHasALayer pins that every package directory under internal and cmd/rmctl has an
+// entry in layers, so no package escapes the import rules.
 func TestEveryPackageHasALayer(t *testing.T) {
 	t.Parallel()
+
 	var dirs []string
+
 	for _, pattern := range []string{"internal/*", "internal/app/*", "internal/adapter/*", "internal/adapter/*/*", "cmd/rmctl", "cmd/rmctl/commands", "cmd/rmctl/commands/*"} {
 		found, err := filepath.Glob(filepath.FromSlash(pattern))
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		dirs = append(dirs, found...)
 	}
+
 	for _, dir := range dirs {
 		name := filepath.ToSlash(dir)
 		if name == "internal/app" || name == "internal/adapter" || strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "testdata") {
 			continue
 		}
+
 		if _, ok := layers[name]; !ok {
 			t.Errorf("%s has no rule in layers", name)
 		}

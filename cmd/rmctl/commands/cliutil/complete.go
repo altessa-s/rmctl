@@ -58,12 +58,14 @@ func Complete(env *Env, c Completing) cobra.CompletionFunc {
 		if tree == nil {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
+
 		if c.Trash == TrashWithAll {
 			c.Trash = trashLeftOut
 			if all, err := cmd.Flags().GetBool(FlagAll); err == nil && all {
 				c.Trash = TrashToo
 			}
 		}
+
 		return Candidates(tree, word, c)
 	}
 }
@@ -76,9 +78,11 @@ func OrFiles(complete cobra.CompletionFunc, exts ...string) cobra.CompletionFunc
 		if out, dir := complete(cmd, args, word); len(out) > 0 {
 			return out, dir
 		}
+
 		if len(exts) == 0 {
 			return nil, cobra.ShellCompDirectiveDefault
 		}
+
 		return exts, cobra.ShellCompDirectiveFilterFileExt
 	}
 }
@@ -89,6 +93,7 @@ func UpTo(n int, complete cobra.CompletionFunc) cobra.CompletionFunc {
 		if len(args) >= n {
 			return nil, cobra.ShellCompDirectiveNoFileComp
 		}
+
 		return complete(cmd, args, word)
 	}
 }
@@ -108,10 +113,12 @@ func CompleteDirs(*cobra.Command, []string, string) ([]cobra.Completion, cobra.S
 // folder it goes to, or the reverse.
 func LocalThenRemote(env *Env, n int, local cobra.CompletionFunc) cobra.CompletionFunc {
 	remote := UpTo(n, CompleteRemote(env, true))
+
 	return func(cmd *cobra.Command, args []string, word string) ([]cobra.Completion, cobra.ShellCompDirective) {
 		if len(args) == 0 {
 			return local(cmd, args, word)
 		}
+
 		return remote(cmd, args, word)
 	}
 }
@@ -131,21 +138,26 @@ func Candidates(tree *domain.Tree, word string, c Completing) ([]cobra.Completio
 	if c.Trash == TrashWithAll {
 		c.Trash = trashLeftOut
 	}
+
 	var out []cobra.Completion
 	if word != "" && !strings.HasPrefix(word, "/") {
 		out = identifiers(tree, word, c)
 	}
+
 	if word == "" {
 		word = "/"
 	}
+
 	out = append(out, paths(tree, word, c)...)
 	directive := cobra.ShellCompDirectiveNoFileComp
+
 	for _, o := range out {
 		if value, _, _ := strings.Cut(o, "\t"); strings.HasSuffix(value, "/") {
 			directive |= cobra.ShellCompDirectiveNoSpace
 			break
 		}
 	}
+
 	return out, directive
 }
 
@@ -153,12 +165,14 @@ func Candidates(tree *domain.Tree, word string, c Completing) ([]cobra.Completio
 // described by its path.
 func identifiers(tree *domain.Tree, word string, c Completing) []cobra.Completion {
 	var out []cobra.Completion
+
 	prefix := strings.ToLower(word)
 	for _, it := range tree.Items() {
 		if strings.HasPrefix(string(it.ID), prefix) && offered(tree, it, c) {
 			out = append(out, cobra.CompletionWithDesc(string(it.ID), tree.Path(it.ID)))
 		}
 	}
+
 	return out
 }
 
@@ -171,24 +185,31 @@ func paths(tree *domain.Tree, word string, c Completing) []cobra.Completion {
 	dir, base := word[:cut], strings.ToLower(word[cut:])
 	withTrash := c.Trash != trashLeftOut
 	parent := domain.RootID
+
 	if folder := strings.Trim(dir, "/"); folder != "" {
 		it, found, err := tree.Resolve("/"+folder, withTrash)
 		if err != nil || !found || !it.Kind.IsFolder() {
 			return nil
 		}
+
 		parent = it.ID
 	}
+
 	var out []cobra.Completion
+
 	for _, it := range tree.Children(parent, withTrash) {
 		if it.Name == "" || strings.Contains(it.Name, "/") || !strings.HasPrefix(strings.ToLower(it.Name), base) || !offered(tree, it, c) {
 			continue
 		}
+
 		name := dir + it.Name
 		if it.Kind.IsFolder() {
 			name += "/"
 		}
+
 		out = append(out, cobra.CompletionWithDesc(name, describe(tree, it)))
 	}
+
 	return out
 }
 
@@ -197,6 +218,7 @@ func offered(tree *domain.Tree, it domain.Item, c Completing) bool {
 	if c.Folders && !it.Kind.IsFolder() {
 		return false
 	}
+
 	switch c.Trash {
 	case trashLeftOut:
 		return !tree.IsTrashed(it.ID)
@@ -204,6 +226,7 @@ func offered(tree *domain.Tree, it domain.Item, c Completing) bool {
 		return tree.IsTrashed(it.ID)
 	case TrashWithAll, TrashToo:
 	}
+
 	return true
 }
 
@@ -212,5 +235,6 @@ func describe(tree *domain.Tree, it domain.Item) string {
 	if tree.IsTrashed(it.ID) {
 		return string(it.Kind) + ", in the trash"
 	}
+
 	return string(it.Kind)
 }

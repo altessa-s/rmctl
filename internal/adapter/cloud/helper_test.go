@@ -17,6 +17,7 @@ import (
 func registered(t testing.TB) (*clouddouble.Cloud, *cloud.Cloud) {
 	t.Helper()
 	double := clouddouble.New(t)
+
 	return double, cloud.New(double.Client(t, double.Registered(t)))
 }
 
@@ -25,5 +26,6 @@ func unregistered(t testing.TB) (*clouddouble.Cloud, *cloud.Cloud, rmcloud.Secre
 	t.Helper()
 	double := clouddouble.New(t)
 	store := clouddouble.NewStore()
+
 	return double, cloud.New(double.Client(t, store)), store
 }

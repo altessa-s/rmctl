@@ -25,21 +25,27 @@ func readPointer(store Store, log *slog.Logger) (pointer, bool) {
 	if !ok {
 		return pointer{}, false
 	}
+
 	var p pointer
 	if err := json.Unmarshal(data, &p); err != nil || p.Version != entryVersion || p.Confirmed.IsZero() {
 		log.Debug("root pointer dropped")
 		store.Drop(spaceState, rootKey)
+
 		return pointer{}, false
 	}
+
 	return p, true
 }
 
+// writePointer stores p in store. A failure is logged, not returned.
 func writePointer(store Store, p pointer, log *slog.Logger) {
 	p.Version = entryVersion
+
 	data, err := json.Marshal(p)
 	if err != nil {
 		log.Debug("root pointer not encoded", "err", err)
 		return
 	}
+
 	store.PutEntry(spaceState, rootKey, data)
 }

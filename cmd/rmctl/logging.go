@@ -19,9 +19,11 @@ func newLogger(w io.Writer, verbose bool) (*slog.Logger, error) {
 	if verbose {
 		level = slog.LevelDebug
 	}
+
 	h, err := console.New(w, console.WithLevel(level))
 	if err != nil {
 		return nil, err
 	}
+
 	return slog.New(h), nil
 }

@@ -14,9 +14,13 @@ import (
 	"github.com/altessa-s/rmctl/internal/domain"
 )
 
+// TestParagraphLevelAndTick pins how a paragraph's style, nesting level and checkbox tick are
+// decoded from the format's raw style and its tag 3 value, including no format and unknown styles.
 func TestParagraphLevelAndTick(t *testing.T) {
 	t.Parallel()
+
 	third := func(v uint32) *uint32 { return &v }
+
 	cases := []struct {
 		name   string
 		format *rmlines.ParagraphFormat

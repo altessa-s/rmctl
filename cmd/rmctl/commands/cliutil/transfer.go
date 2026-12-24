@@ -37,7 +37,9 @@ func Transfer(streams Streams, label string) (update func(port.SyncProgress), do
 	if !streams.IsTerminal {
 		return nil, func() {}
 	}
+
 	t := &transfer{line: newStatusLine(streams), label: label, now: streams.clock(), erase: streams.eraseProgress}
+
 	return t.update, t.done
 }
 
@@ -46,9 +48,11 @@ func (s Streams) clock() func() time.Time {
 	if s.Now != nil {
 		return s.Now
 	}
+
 	return time.Now //nolint:forbidigo // a progress line's time is wall time, not the library's clock
 }
 
+// transfer shows the progress of a transfer of several files.
 type transfer struct {
 	erase bool
 	mu    sync.Mutex
@@ -71,6 +75,7 @@ type statusLine struct {
 	output *progressOutput
 }
 
+// newStatusLine returns a status line that writes to streams.
 func newStatusLine(streams Streams) statusLine {
 	out, _ := streams.Err.(*progressOutput)
 	return statusLine{w: streams.Err, dumb: streams.getenv("TERM") == "dumb", output: out}
@@ -84,6 +89,7 @@ func (l *statusLine) draw(text string) {
 	} else {
 		l.write("\r\x1b[K"+text, len(text), true)
 	}
+
 	l.width = len(text)
 	l.inLine = true
 }
@@ -102,42 +108,53 @@ func (l *statusLine) erase() {
 	if !l.inLine {
 		return
 	}
+
 	if l.dumb {
 		l.write("\r"+strings.Repeat(" ", l.width)+"\r", 0, false)
 	} else {
 		l.write("\r\x1b[K", 0, false)
 	}
+
 	l.width = 0
 	l.inLine = false
 }
 
+// write draws text as the status line, cut to width.
 func (l *statusLine) write(text string, width int, active bool) {
 	if l.output != nil {
 		l.output.status(text, width, active, l.dumb)
 		return
 	}
+
 	_, _ = io.WriteString(l.w, text) //nolint:errcheck // progress
 }
 
+// update takes in the progress p of the transfer.
 func (t *transfer) update(p port.SyncProgress) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	now := t.now()
 	if t.start.IsZero() {
 		t.start = now
 	}
+
 	t.last = p
+
 	finished := p.FilesTotal > 0 && p.Files >= p.FilesTotal
 	if !finished && t.line.inLine && now.Sub(t.drawn) < redraw {
 		return
 	}
+
 	t.drawn = now
 	t.line.draw(TransferLine(t.label, p, now.Sub(t.start)))
 }
 
+// done ends the status line of the transfer.
 func (t *transfer) done() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	if t.erase {
 		t.line.erase()
 	} else {
@@ -155,31 +172,39 @@ func TransferLine(label string, p port.SyncProgress, elapsed time.Duration) stri
 	if p.BytesTotal > 0 {
 		pct = int(min(max(p.Bytes, 0)*percent/p.BytesTotal, percent))
 	}
+
 	filled := pct * barWidth / percent
+
 	bar := strings.Repeat("=", filled)
 	if filled < barWidth {
 		bar += ">" + strings.Repeat(" ", barWidth-filled-1)
 	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s [%s] %3d%%  %s/%s  %d/%d files", label, bar, pct,
 		Size(max(p.Bytes, 0)), Size(p.BytesTotal), p.Files, p.FilesTotal)
+
 	if elapsed >= warmup && p.Bytes > 0 {
 		rate := float64(p.Bytes) / elapsed.Seconds()
 		fmt.Fprintf(&b, "  %s/s", Size(int64(rate)))
+
 		if left := p.BytesTotal - p.Bytes; left > 0 {
 			fmt.Fprintf(&b, "  %s left", clockTime(time.Duration(float64(left)/rate*float64(time.Second))))
 		}
 	}
+
 	return b.String()
 }
 
 // clockTime is d as m:ss, or h:mm:ss from an hour.
 func clockTime(d time.Duration) string {
 	d = d.Round(time.Second)
+
 	h, m, s := int64(d/time.Hour), int64(d%time.Hour/time.Minute), int64(d%time.Minute/time.Second)
 	if h > 0 {
 		return fmt.Sprintf("%d:%02d:%02d", h, m, s)
 	}
+
 	return fmt.Sprintf("%d:%02d", m, s)
 }
 
@@ -189,11 +214,13 @@ func TransferBytes(streams Streams, label string) (port.Progress, func()) {
 	if update == nil {
 		return nil, done
 	}
+
 	return func(n, total int64) {
 		files := 0
 		if total > 0 && n >= total {
 			files = 1
 		}
+
 		update(port.SyncProgress{Bytes: n, BytesTotal: total, Files: files, FilesTotal: 1})
 	}, done
 }

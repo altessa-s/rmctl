@@ -92,11 +92,8 @@ type Options struct {
 }
 
 // Cache decorates the cloud's root and document stores with the indexes
-// kept on disk. Everything it keeps is addressed by its content, so nothing
-// goes stale: a root hash names one root index, a record hash one document
-// index. Only the root pointer moves, and Live and Fresh mode keep it
-// current; reads ask for it once per run (Fresh: not at all within the TTL)
-// and fetch only the indexes whose hash is not kept yet.
+// kept on disk. A schema 3 node hash omits sizes, so a new generation
+// rechecks the root and a changed record size rechecks its document.
 type Cache struct {
 	src   Source
 	store Store
@@ -118,12 +115,15 @@ func New(src Source, store Store, opts Options) *Cache {
 	case opts.Clock == nil:
 		panic("indexcache: a clock is required")
 	}
+
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
+
 	if opts.Stale <= 0 {
 		opts.Stale = DefaultStale
 	}
+
 	return &Cache{src: src, store: store, opts: opts}
 }
 
@@ -132,20 +132,24 @@ func New(src Source, store Store, opts Options) *Cache {
 // cache when it is there.
 func (c *Cache) Root(ctx context.Context) (port.RootState, error) {
 	now := c.opts.Clock.Now()
+
 	ptr, known := readPointer(c.store, c.opts.Log)
 	switch c.opts.Mode {
 	case Offline:
 		if !known {
 			return port.RootState{}, fmt.Errorf("profile %s has no root in the cache: %w", c.opts.Profile, port.ErrOffline)
 		}
+
 		if age := now.Sub(ptr.Confirmed); age > c.opts.Stale {
 			c.opts.Log.Warn("the cached library was last confirmed "+ago(age)+" ago; run without --offline to refresh it",
 				"confirmed", ptr.Confirmed.UTC().Format(time.RFC3339))
 		}
+
 		state, ok := c.cachedState(ptr)
 		if !ok {
 			return port.RootState{}, fmt.Errorf("the root index %s is not in the cache: %w", short(ptr.Hash), port.ErrOffline)
 		}
+
 		return state, nil
 	case Fresh:
 		if known && c.opts.TTL > 0 && now.Sub(ptr.Confirmed) < c.opts.TTL {
@@ -155,24 +159,30 @@ func (c *Cache) Root(ctx context.Context) (port.RootState, error) {
 		}
 	case Live:
 	}
+
 	hash, generation, err := c.src.Pointer(ctx)
 	if err != nil {
 		return port.RootState{}, err
 	}
+
 	state := port.RootState{Hash: hash, Generation: generation}
 	if hash != "" {
-		records, ok := c.rootRecords(hash)
+		records, ok := c.rootRecords(hash, generation)
 		if !ok {
 			raw, fetched, err := c.src.RootIndex(ctx, hash)
 			if err != nil {
 				return port.RootState{}, err
 			}
-			c.putIndex(hash, entry{Kind: kindRoot, Raw: raw, Records: recordViews(fetched)}, raw == nil)
+
+			c.putIndex(hash, entry{Kind: kindRoot, Generation: &generation, Raw: raw, Records: recordViews(fetched)}, raw == nil)
 			records = fetched
 		}
+
 		state.Records = records
 	}
+
 	writePointer(c.store, pointer{Hash: hash, Generation: generation, Confirmed: now}, c.opts.Log)
+
 	return state, nil
 }
 
@@ -182,8 +192,10 @@ func (c *Cache) cachedState(ptr pointer) (port.RootState, bool) {
 	if ptr.Hash == "" {
 		return state, true
 	}
-	records, ok := c.rootRecords(ptr.Hash)
+
+	records, ok := c.rootRecords(ptr.Hash, ptr.Generation)
 	state.Records = records
+
 	return state, ok
 }
 
@@ -193,29 +205,36 @@ func (c *Cache) CommitRoot(ctx context.Context, base port.RootState, records []d
 	if c.opts.Mode == Offline {
 		return port.RootState{}, fmt.Errorf("a change is not committed offline: %w", port.ErrOffline)
 	}
+
 	root, err := c.src.CommitRoot(ctx, base, records)
 	if err != nil {
 		return port.RootState{}, err
 	}
-	c.putIndex(root.Hash, entry{Kind: kindRoot, Records: recordViews(root.Records)}, true)
+
+	c.putIndex(root.Hash, entry{Kind: kindRoot, Generation: &root.Generation, Records: recordViews(root.Records)}, true)
 	writePointer(c.store, pointer{Hash: root.Hash, Generation: root.Generation, Confirmed: c.opts.Clock.Now()}, c.opts.Log)
+
 	return root, nil
 }
 
 // Files implements port.DocumentStore: the index of rec from the cache, else
 // from the cloud, kept for next time.
 func (c *Cache) Files(ctx context.Context, rec domain.Record) ([]domain.File, error) {
-	if files, ok := c.files(rec.Hash); ok {
+	if files, ok := c.files(rec); ok {
 		return files, nil
 	}
+
 	if c.opts.Mode == Offline {
 		return nil, fmt.Errorf("the index of %s is not in the cache: %w", rec.ID, port.ErrOffline)
 	}
+
 	raw, files, err := c.src.Index(ctx, rec)
 	if err != nil {
 		return nil, err
 	}
-	c.putIndex(rec.Hash, entry{Kind: kindFiles, Raw: raw, Files: fileViews(files)}, raw == nil)
+
+	c.putIndex(rec.Hash, entry{Kind: kindFiles, Size: &rec.Size, Raw: raw, Files: fileViews(files)}, raw == nil)
+
 	return files, nil
 }
 
@@ -225,11 +244,14 @@ func (c *Cache) PutIndex(ctx context.Context, id domain.ItemID, files []domain.F
 	if c.opts.Mode == Offline {
 		return domain.Record{}, fmt.Errorf("the index of %s is not uploaded offline: %w", id, port.ErrOffline)
 	}
+
 	rec, err := c.src.PutIndex(ctx, id, files)
 	if err != nil {
 		return domain.Record{}, err
 	}
-	c.putIndex(rec.Hash, entry{Kind: kindFiles, Files: fileViews(files)}, true)
+
+	c.putIndex(rec.Hash, entry{Kind: kindFiles, Size: &rec.Size, Files: fileViews(files)}, true)
+
 	return rec, nil
 }
 
@@ -237,14 +259,18 @@ func (c *Cache) PutIndex(ctx context.Context, id domain.ItemID, files []domain.F
 // address, read back through the current parser and checked against the
 // hash; else the parsed list, as this process read or wrote it.
 type entry struct {
-	Version int          `json:"v"`
-	Kind    string       `json:"kind"`
-	Hash    string       `json:"hash"`
-	Raw     []byte       `json:"raw,omitempty"`
-	Records []recordView `json:"records,omitempty"`
-	Files   []fileView   `json:"files,omitempty"`
+	// Older entries carry neither field and remain readable offline.
+	Generation *int64       `json:"generation,omitempty"`
+	Size       *int64       `json:"size,omitempty"`
+	Version    int          `json:"v"`
+	Kind       string       `json:"kind"`
+	Hash       string       `json:"hash"`
+	Raw        []byte       `json:"raw,omitempty"`
+	Records    []recordView `json:"records,omitempty"`
+	Files      []fileView   `json:"files,omitempty"`
 }
 
+// recordView is the stored form of a record.
 type recordView struct {
 	ID       string `json:"id"`
 	Hash     string `json:"hash"`
@@ -252,25 +278,30 @@ type recordView struct {
 	Size     int64  `json:"size"`
 }
 
+// fileView is the stored form of a file.
 type fileView struct {
 	Name string `json:"name"`
 	Hash string `json:"hash"`
 	Size int64  `json:"size"`
 }
 
+// recordViews converts records into their stored form.
 func recordViews(records []domain.Record) []recordView {
 	out := make([]recordView, 0, len(records))
 	for _, r := range records {
 		out = append(out, recordView{ID: string(r.ID), Hash: r.Hash, Subfiles: r.Subfiles, Size: r.Size})
 	}
+
 	return out
 }
 
+// fileViews converts files into their stored form.
 func fileViews(files []domain.File) []fileView {
 	out := make([]fileView, 0, len(files))
 	for _, f := range files {
 		out = append(out, fileView{Name: f.Name, Hash: f.Hash, Size: f.Size})
 	}
+
 	return out
 }
 
@@ -281,11 +312,13 @@ func (c *Cache) putIndex(hash string, e entry, parsed bool) {
 	if !parsed {
 		e.Records, e.Files = nil, nil
 	}
+
 	data, err := json.Marshal(e)
 	if err != nil {
 		c.opts.Log.Debug("index cache entry not encoded", "err", err)
 		return
 	}
+
 	c.store.PutEntry(spaceIndexes, hash, data)
 }
 
@@ -296,71 +329,105 @@ func (c *Cache) index(hash, kind string) (entry, bool) {
 	if !ok {
 		return entry{}, false
 	}
+
 	var e entry
 	if err := json.Unmarshal(data, &e); err != nil || e.Version != entryVersion || e.Hash != hash {
 		c.drop(hash, "unreadable")
 		return entry{}, false
 	}
+
 	if e.Kind != kind {
 		return entry{}, false
 	}
+
 	return e, true
 }
 
+// drop discards the cached index of hash and logs why.
 func (c *Cache) drop(hash, why string) {
 	c.opts.Log.Debug("index cache entry dropped", "hash", hash, "why", why)
 	c.store.Drop(spaceIndexes, hash)
 }
 
+// matches accepts an older parsed entry without a generation or size only
+// offline, where there is no way to refresh it.
+func (c *Cache) matches(cached *int64, want int64) bool {
+	if cached == nil {
+		return c.opts.Mode == Offline
+	}
+
+	return *cached == want
+}
+
 // rootRecords are the records of the root index hash names, from the cache.
-func (c *Cache) rootRecords(hash string) ([]domain.Record, bool) {
+func (c *Cache) rootRecords(hash string, generation int64) ([]domain.Record, bool) {
 	e, ok := c.index(hash, kindRoot)
 	if !ok {
 		return nil, false
 	}
+
 	if e.Raw != nil {
 		records, err := c.src.DecodeRoot(e.Raw, hash)
 		if err != nil {
 			c.drop(hash, err.Error())
 			return nil, false
 		}
+
 		return records, true
 	}
+
+	if !c.matches(e.Generation, generation) {
+		return nil, false
+	}
+
 	records := make([]domain.Record, 0, len(e.Records))
 	for _, r := range e.Records {
 		records = append(records, domain.Record{ID: domain.ItemID(r.ID), Hash: r.Hash, Subfiles: r.Subfiles, Size: r.Size})
 	}
+
 	return records, true
 }
 
-// files are the files of the document index hash names, from the cache.
-func (c *Cache) files(hash string) ([]domain.File, bool) {
+// files are the files of the document index rec names, from the cache.
+func (c *Cache) files(rec domain.Record) ([]domain.File, bool) {
+	hash := rec.Hash
+
 	e, ok := c.index(hash, kindFiles)
 	if !ok {
 		return nil, false
 	}
+
 	if e.Raw != nil {
 		files, err := c.src.DecodeFiles(e.Raw, hash)
 		if err != nil {
 			c.drop(hash, err.Error())
 			return nil, false
 		}
+
 		return files, true
 	}
+
+	if !c.matches(e.Size, rec.Size) {
+		return nil, false
+	}
+
 	files := make([]domain.File, 0, len(e.Files))
 	for _, f := range e.Files {
 		files = append(files, domain.File{Name: f.Name, Hash: f.Hash, Size: f.Size})
 	}
+
 	return files, true
 }
 
 // shortHash is how many digits of a hash a message names.
 const shortHash = 12
 
+// short returns the first characters of hash, for logs.
 func short(hash string) string {
 	if len(hash) > shortHash {
 		return hash[:shortHash]
 	}
+
 	return hash
 }
 
@@ -369,5 +436,6 @@ func ago(d time.Duration) string {
 	if d >= time.Hour {
 		return d.Truncate(time.Hour).String()
 	}
+
 	return d.Truncate(time.Minute).String()
 }

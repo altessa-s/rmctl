@@ -43,14 +43,20 @@ func paper() port.DocumentText {
 	}
 }
 
+// TestHighlightsNote pins that highlights --format note on a document prints the note golden output
+// and reads one document's pages.
 func TestHighlightsNote(t *testing.T) {
 	t.Parallel()
+
 	f := &clitest.Fake{Document: paper()}
+
 	r := run(t, f, "highlights", "/Books/Paper", "--format", "note")
 	if r.Code != cliutil.CodeOK || r.Err != "" {
 		t.Fatalf("%d %v %q", r.Code, r.Error, r.Err)
 	}
+
 	clitest.Golden(t, "highlights-note", r.Out)
+
 	if got := f.Calls(); !slices.Equal(got, []string{"Pages /Books/Paper"}) {
 		t.Fatalf("calls %v", got)
 	}
@@ -65,14 +71,19 @@ func TestHighlightsNote(t *testing.T) {
 	}
 }
 
+// TestHighlightsNoteOfAnArchive pins that a note of a local archive omits the remarkable path, and
+// that an archive holding two documents is a usage error.
 func TestHighlightsNoteOfAnArchive(t *testing.T) {
 	t.Parallel()
+
 	local := filepath.Join(t.TempDir(), "backup.rmdoc")
 	if err := os.WriteFile(local, []byte("archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	one := paper()
 	one.Path = ""
+
 	r := run(t, &clitest.Fake{Local: []port.DocumentText{one}}, "highlights", local, "--format", "note")
 	if r.Code != cliutil.CodeOK || strings.Contains(r.Out, "remarkable-path") || !strings.HasPrefix(r.Out, "---\ntitle: ") {
 		t.Fatalf("%d %v\n%s", r.Code, r.Error, r.Out)
@@ -99,12 +110,16 @@ func notesReport() port.NotesTreeReport {
 	}
 }
 
+// TestHighlightsTree pins that highlights on a folder with note options passes them to the notes
+// tree, writes the report before failing, and handles empty, unsupported and unregistered cases.
 func TestHighlightsTree(t *testing.T) {
 	t.Parallel()
+
 	errFailed := errors.New("1 of 4 documents could not be read")
 	f := &clitest.Fake{RenderFolders: []string{"/Books"}, NotedTree: notesReport(), NotesErr: errFailed}
 	r := run(t, f, "highlights", "/Books", "-o", "vault", "--incremental", "--prune", "--all-docs", "-a", "-j", "3",
 		"--pdf-link", "{root}../pdf/{path}.pdf#page={page}", "--format", "note", "--json")
+
 	want := "NotesTree /Books vault link={root}../pdf/{path}.pdf#page={page} all all-docs incremental prune jobs=3"
 	if r.Code != cliutil.CodeError || !slices.Equal(f.Calls(), []string{want}) {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
@@ -113,7 +128,9 @@ func TestHighlightsTree(t *testing.T) {
 	if r.Error.Error() != "highlights: 1 of 4 documents could not be read" {
 		t.Fatal(r.Error)
 	}
+
 	clitest.Golden(t, "highlights-tree-json", r.Out)
+
 	if !strings.Contains(r.Err, "1 notes of documents no longer below /Books were left where they are; --prune moves them into .rmctl-removed") {
 		t.Fatalf("%q", r.Err)
 	}
@@ -121,10 +138,12 @@ func TestHighlightsTree(t *testing.T) {
 	tree := notesReport()
 	tree.Dir = "remarkable"
 	f = &clitest.Fake{NotedTree: tree}
+
 	r = run(t, f, "highlights", "/")
 	if r.Code != cliutil.CodeOK || !slices.Equal(f.Calls(), []string{"NotesTree /  link=     jobs=0"}) {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
 	}
+
 	clitest.Golden(t, "highlights-tree-plain", r.Out)
 	// An empty folder says so.
 	f = &clitest.Fake{RenderFolders: []string{"/Empty"}}
@@ -143,12 +162,16 @@ func TestHighlightsTree(t *testing.T) {
 	}
 }
 
+// TestHighlightsUsage pins the usage errors for highlights flags that do not fit a folder, a
+// document or a local archive, and that text refuses --format note.
 func TestHighlightsUsage(t *testing.T) {
 	t.Parallel()
+
 	local := filepath.Join(t.TempDir(), "backup.rmdoc")
 	if err := os.WriteFile(local, []byte("archive"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+
 	for _, c := range []struct {
 		args []string
 		want string
@@ -165,6 +188,7 @@ func TestHighlightsUsage(t *testing.T) {
 		{[]string{local, "--all-docs"}, "--all-docs is for a folder"},
 	} {
 		f := &clitest.Fake{RenderFolders: []string{"/Books"}, Document: paper()}
+
 		r := run(t, f, append([]string{"highlights"}, c.args...)...)
 		if r.Code != cliutil.CodeUsage || len(f.Calls()) != 0 || !strings.Contains(r.Error.Error(), c.want) {
 			t.Fatalf("%v: %d %v %v", c.args, r.Code, r.Error, f.Calls())

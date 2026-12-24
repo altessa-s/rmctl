@@ -32,10 +32,12 @@ func secretsOf(cfg config.Config, items KeychainItems) tokenStores {
 	if service == "" {
 		service = keychain.DefaultService
 	}
+
 	key := keychain.New(service, cfg.Profile)
 	if items != nil {
 		key = keychain.NewWith(items, service, cfg.Profile)
 	}
+
 	return tokenStores{file: secretfile.New(cfg.TokenPath), key: key}
 }
 
@@ -44,6 +46,7 @@ func (s tokenStores) inUse(cfg config.Config) rmcloud.SecretStore {
 	if cfg.Secrets == config.BackendKeychain {
 		return s.key
 	}
+
 	return s.file
 }
 
@@ -66,6 +69,7 @@ type profileStore struct {
 
 var _ port.ProfileStore = profileStore{}
 
+// newProfileStore returns the store of the profiles described by cfg.
 func newProfileStore(cfg config.Config, opts Options, read config.ReadFunc) profileStore {
 	return profileStore{env: opts.Env, dirs: opts.Dirs, read: read, root: cfg.ConfigRoot, file: cfg.ConfigFile, keychain: opts.Keychain}
 }
@@ -76,13 +80,16 @@ func (p profileStore) Names() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	tables, err := config.TableProfiles(p.file, p.read)
 	if err != nil {
 		return nil, err
 	}
+
 	return sortedUnion(dirs, tables), nil
 }
 
+// config returns the configuration of profile name.
 func (p profileStore) config(name string) (config.Config, error) {
 	return config.LoadFrom(p.env, name, p.dirs, p.read)
 }
@@ -93,10 +100,12 @@ func (p profileStore) Settings(name string) (port.ProfileSettings, error) {
 	if err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	exists, err := config.DirExists(cfg.ConfigDir)
 	if err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	return port.ProfileSettings{
 		Name: cfg.Profile, ConfigDir: cfg.ConfigDir, DirExists: exists,
 		Backend: port.SecretsBackend(cfg.Secrets), BackendSource: cfg.SecretsSource,
@@ -110,10 +119,12 @@ func (p profileStore) Vaults(name string) ([]port.SecretVault, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	file, key := secretsOf(cfg, p.keychain).vaults()
 	if cfg.Secrets == config.BackendKeychain {
 		return []port.SecretVault{key, file}, nil
 	}
+
 	return []port.SecretVault{file, key}, nil
 }
 
@@ -123,7 +134,9 @@ func (p profileStore) RemoveDir(name string) (port.RemovedDir, error) {
 	if err != nil {
 		return port.RemovedDir{}, err
 	}
+
 	existed, kept, err := config.RemoveProfileDir(cfg)
+
 	return port.RemovedDir{Path: cfg.ConfigDir, Existed: existed, Kept: kept}, err
 }
 
@@ -149,14 +162,17 @@ func (r registries) Open(name string) (port.Registry, func() error, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+
 	cache, err := r.root.Profile(cfg.Profile)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	client, err := newClient(secretsOf(cfg, r.opts.Keychain).inUse(cfg), cfg, r.opts)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return indexcache.NewRegistry(cloud.New(client), cache), client.Close, nil
 }
 
@@ -164,5 +180,6 @@ func (r registries) Open(name string) (port.Registry, func() error, error) {
 func sortedUnion(a, b []string) []string {
 	out := slices.Concat(a, b)
 	slices.Sort(out)
+
 	return slices.Compact(out)
 }

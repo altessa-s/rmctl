@@ -96,12 +96,15 @@ func New(dir string, maxBytes int64, clock port.Clock, log *slog.Logger) *Cache 
 	if dir == "" {
 		panic("blobcache: a directory is required")
 	}
+
 	if clock == nil {
 		panic("blobcache: a clock is required")
 	}
+
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	return &Cache{dir: dir, maxBytes: max(maxBytes, 0), log: log, clock: clock}
 }
 
@@ -123,15 +126,19 @@ func (c *Cache) Get(hash string) ([]byte, bool) {
 	if !validHash(hash) {
 		return nil, false
 	}
+
 	data, ok := c.Entry(SpaceBlobs, hash)
 	if !ok {
 		return nil, false
 	}
+
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != hash {
 		c.log.Debug("blob cache entry does not match its hash; dropping it")
 		c.Drop(SpaceBlobs, hash)
+
 		return nil, false
 	}
+
 	return data, true
 }
 
@@ -140,9 +147,11 @@ func (c *Cache) Put(hash string, data []byte) {
 	if !validHash(hash) {
 		return
 	}
+
 	if sum := sha256.Sum256(data); hex.EncodeToString(sum[:]) != hash {
 		return
 	}
+
 	c.PutEntry(SpaceBlobs, hash, data)
 }
 
@@ -166,23 +175,30 @@ func (c *Cache) Entry(space, key string) ([]byte, bool) {
 	if !validKey(space, key) {
 		return nil, false
 	}
+
 	root, err := os.OpenRoot(filepath.Join(c.dir, space))
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			c.log.Debug("cache open failed", "space", space, "err", err)
 		}
+
 		return nil, false
 	}
+
 	defer func() { _ = root.Close() }()
+
 	data, err := root.ReadFile(key)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			c.log.Debug("cache read failed", "space", space, "err", err)
 		}
+
 		return nil, false
 	}
+
 	now := c.clock.Now()
 	_ = root.Chtimes(key, now, now)
+
 	return data, true
 }
 
@@ -192,15 +208,19 @@ func (c *Cache) Peek(space, key string) ([]byte, bool) {
 	if !validKey(space, key) {
 		return nil, false
 	}
+
 	root, err := os.OpenRoot(filepath.Join(c.dir, space))
 	if err != nil {
 		return nil, false
 	}
+
 	defer func() { _ = root.Close() }()
+
 	data, err := root.ReadFile(key)
 	if err != nil {
 		return nil, false
 	}
+
 	return data, true
 }
 
@@ -210,12 +230,15 @@ func (c *Cache) PutEntry(space, key string, data []byte) {
 	if !validKey(space, key) || (evictable(space) && !c.fits(int64(len(data)))) {
 		return
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if err := c.write(filepath.Join(c.dir, space), key, data); err != nil {
 		c.log.Debug("cache write failed", "space", space, "err", err)
 		return
 	}
+
 	if evictable(space) {
 		c.account(int64(len(data)), "")
 	}
@@ -230,12 +253,14 @@ func (c *Cache) account(n int64, keep string) {
 	if c.maxBytes == 0 {
 		return
 	}
+
 	if c.known {
 		c.total += n
 		if c.total <= c.maxBytes {
 			return
 		}
 	}
+
 	c.evict(keep)
 }
 
@@ -246,6 +271,7 @@ func (c *Cache) Drop(space, key string) {
 	if !validKey(space, key) {
 		return
 	}
+
 	path := filepath.Join(c.dir, space, key)
 	// The mark goes before the entry: a process stopped between the two
 	// leaves no mark vouching for an entry that is gone, only one sync
@@ -256,6 +282,7 @@ func (c *Cache) Drop(space, key string) {
 			c.uncover()
 		}
 	}
+
 	err := remove(space, path)
 	switch {
 	case err == nil:
@@ -283,27 +310,34 @@ func (c *Cache) Reconcile() {
 	if c.maxBytes == 0 {
 		return
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	if !c.known || c.total > c.maxBytes {
 		c.evict("")
 	}
 }
 
+// write stores data under key in dir.
 func (c *Cache) write(dir, key string, data []byte) error {
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return err
 	}
+
 	tmp, err := os.CreateTemp(dir, "."+key+".*.part")
 	if err != nil {
 		return err
 	}
+
 	name := tmp.Name()
 	defer func() { _ = os.Remove(name) }()
+
 	_, werr := tmp.Write(data)
 	if err := errors.Join(tmp.Chmod(fileMode), werr, tmp.Close()); err != nil {
 		return err
 	}
+
 	return os.Rename(name, filepath.Join(dir, key))
 }
 
@@ -322,8 +356,10 @@ func remove(space, path string) error {
 		if _, err := os.Lstat(path); err != nil {
 			return err
 		}
+
 		return os.RemoveAll(path)
 	}
+
 	return os.Remove(path)
 }
 
@@ -332,23 +368,30 @@ func remove(space, path string) error {
 // which take what their regular files take.
 func (c *Cache) scan(space string) []cached {
 	dir := filepath.Join(c.dir, space)
+
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			c.log.Debug("cache scan failed", "space", space, "err", err)
 		}
+
 		return nil
 	}
+
 	var out []cached
+
 	for _, e := range entries {
 		if !validKey(space, e.Name()) {
 			continue
 		}
+
 		info, err := e.Info()
 		if err != nil {
 			continue
 		}
+
 		path := filepath.Join(dir, e.Name())
+
 		switch {
 		case space == SpaceRendered && info.IsDir():
 			out = append(out, cached{space: space, path: path, size: dirSize(path), used: info.ModTime()})
@@ -356,6 +399,7 @@ func (c *Cache) scan(space string) []cached {
 			out = append(out, cached{space: space, path: path, size: info.Size(), used: info.ModTime()})
 		}
 	}
+
 	return out
 }
 
@@ -365,12 +409,15 @@ func dirSize(dir string) int64 {
 	if err != nil {
 		return 0
 	}
+
 	var n int64
+
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil && info.Mode().IsRegular() {
 			n += info.Size()
 		}
 	}
+
 	return n
 }
 
@@ -378,43 +425,56 @@ func dirSize(dir string) int64 {
 // spaces fit the budget, never the entry at keep: the drawing about to be
 // shown stays even when it alone takes more.
 func (c *Cache) evict(keep string) {
-	var all []cached
-	var total int64
+	var (
+		all   []cached
+		total int64
+	)
+
 	for _, space := range Spaces() {
 		if !evictable(space) {
 			continue
 		}
+
 		for _, e := range c.scan(space) {
 			all = append(all, e)
 			total += e.size
 		}
 	}
+
 	c.total, c.known = total, true
 	if total <= c.maxBytes {
 		return
 	}
+
 	slices.SortFunc(all, func(a, b cached) int { return cmp.Compare(a.used.UnixNano(), b.used.UnixNano()) })
 	// As in Drop, the mark goes before a blob or an index is evicted and
 	// the generation is bumped after.
 	uncovered, evicted := false, false
+
 	for _, f := range all {
 		if total <= c.maxBytes {
 			break
 		}
+
 		if f.path == keep {
 			continue
 		}
+
 		if covered(f.space) && !uncovered {
 			c.uncover()
+
 			uncovered = true
 		}
+
 		if err := remove(f.space, f.path); err != nil {
 			c.log.Debug("cache eviction failed", "err", err)
 			continue
 		}
+
 		total -= f.size
 		evicted = evicted || covered(f.space)
 	}
+
 	c.total = total
 	if evicted {
 		c.removed()
@@ -425,8 +485,10 @@ func (c *Cache) evict(keep string) {
 // entries of every space.
 func (c *Cache) Usage() (bytes int64, entries map[string]int) {
 	entries = map[string]int{}
+
 	for _, space := range Spaces() {
 		found := c.scan(space)
+
 		entries[space] = len(found)
 		if evictable(space) {
 			for _, e := range found {
@@ -434,6 +496,7 @@ func (c *Cache) Usage() (bytes int64, entries map[string]int) {
 			}
 		}
 	}
+
 	return bytes, entries
 }
 
@@ -442,29 +505,37 @@ func (c *Cache) Usage() (bytes int64, entries map[string]int) {
 func (c *Cache) Clear() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	var errs []error
+
 	for _, space := range Spaces() {
 		for _, e := range c.scan(space) {
 			if err := remove(space, e.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				errs = append(errs, err)
 			}
 		}
+
 		_ = os.Remove(filepath.Join(c.dir, space))
 	}
+
 	c.total, c.known = 0, false
 	_ = os.Remove(c.dir)
+
 	return errors.Join(errs...)
 }
 
+// validHash reports whether hash is a hash the cache accepts as a file name.
 func validHash(hash string) bool {
 	if len(hash) != hashLen {
 		return false
 	}
+
 	for i := range len(hash) {
 		ch := hash[i]
 		if (ch < '0' || ch > '9') && (ch < 'a' || ch > 'f') {
 			return false
 		}
 	}
+
 	return true
 }

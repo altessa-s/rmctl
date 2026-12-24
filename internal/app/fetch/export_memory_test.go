@@ -31,11 +31,15 @@ type bigBlobs struct {
 	data []byte
 }
 
+// Download writes the large test payload for the one file with the configured hash and defers to
+// the embedded cloud for every other file.
 func (b bigBlobs) Download(ctx context.Context, f domain.File, w io.Writer, progress port.Progress) error {
 	if f.Hash != b.hash {
 		return b.Cloud.Download(ctx, f, w, progress)
 	}
+
 	_, err := w.Write(b.data)
+
 	return err
 }
 
@@ -44,16 +48,20 @@ func (b bigBlobs) Download(ctx context.Context, f domain.File, w io.Writer, prog
 // the allocation count is the process's.
 func TestExportKeepsALargeFileOutOfMemory(t *testing.T) {
 	const size = 64 << 20
+
 	original := make([]byte, size)
 	for i := range original {
 		original[i] = byte(i)
 	}
+
 	c := porttest.NewCloud()
 	c.Add(porttest.Doc{ID: "d1aaaaaa", Name: "Big", Ext: "pdf", Body: []byte("small stand-in")})
+
 	tree, _, err := library.New(c, c, c).Load(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	it, _ := tree.Get("d1aaaaaa")
 	pdf, _ := it.Original()
 	blobs := bigBlobs{Cloud: c, hash: pdf.Hash, data: original}
@@ -62,23 +70,33 @@ func TestExportKeepsALargeFileOutOfMemory(t *testing.T) {
 	dest := filepath.Join(t.TempDir(), "big.rmdoc")
 
 	var before, after runtime.MemStats
+
 	runtime.GC()
 	runtime.ReadMemStats(&before)
+
 	report, err := s.Export(t.Context(), []string{"d1aaaaaa"}, dest, nil)
+
 	runtime.ReadMemStats(&after)
+
 	if err != nil || report.Files != 3 {
 		t.Fatalf("%+v %v", report, err)
 	}
+
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > size/4 {
 		t.Fatalf("the export allocated %d bytes for a %d-byte file", allocated, size)
 	}
+
 	arc, err := archives.OpenArchive(dest)
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	defer func() { _ = arc.Close() }()
+
 	want := sha256.Sum256(original)
+
 	var got [sha256.Size]byte
+
 	err = arc.Read(func(e domain.ArchiveEntry) bool { return e.Name == "d1aaaaaa.pdf" }, func(_ domain.ArchiveEntry, data []byte) error {
 		got = sha256.Sum256(data)
 		return nil

@@ -47,14 +47,17 @@ func timing(opts port.MirrorRunOptions) (poll, debounce, rescan time.Duration) {
 	if poll <= 0 {
 		poll = DefaultPoll
 	}
+
 	if debounce < 0 {
 		debounce = 0
 	} else if debounce == 0 {
 		debounce = DefaultDebounce
 	}
+
 	if rescan <= 0 {
 		rescan = DefaultRescan
 	}
+
 	return poll, debounce, rescan
 }
 
@@ -74,16 +77,21 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 	if on == nil {
 		on = func(port.MirrorPass) {}
 	}
+
 	release, ok := e.waitLock(ctx, spec, opts, on)
 	if !ok {
 		return nil
 	}
+
 	defer func() { _ = release() }()
+
 	poll, debounce, rescan := timing(opts)
 	ctx, cancel := context.WithCancel(ctx)
+
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
+
 	wake := make(chan struct{}, 1)
 	trigger := func() {
 		select {
@@ -91,7 +99,9 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 		default:
 		}
 	}
+
 	var watched atomic.Bool
+
 	wg.Go(func() { e.listen(ctx, trigger) })
 	wg.Go(func() { e.watchDir(ctx, spec.Dir, rescan, &watched, trigger) })
 	// The directory as it is before the first pass: looked at here, not by
@@ -99,30 +109,40 @@ func (e *Engine) Watch(ctx context.Context, spec port.MirrorSpec, opts port.Mirr
 	// that pass would already be part of what the polling compares with,
 	// and go unseen until the next rescan.
 	seen := e.look(spec.Dir)
+
 	wg.Go(func() { e.poll(ctx, spec.Dir, seen, poll, rescan, &watched, trigger) })
+
 	backoff := time.Duration(0)
+
 	for {
 		p := e.pass(ctx, spec, opts)
 		if ctx.Err() != nil {
 			return nil
 		}
+
 		on(p)
+
 		if p.Err != nil && !errors.Is(p.Err, errSteps) {
 			backoff = min(max(backoff*backoffGrowth, firstBackoff), maxBackoff)
 			if e.timer.Sleep(ctx, backoff) != nil {
 				return nil
 			}
+
 			continue
 		}
+
 		backoff = 0
+
 		if writing(p) {
 			// A file still being written when the pass looked makes no change
 			// once it is done: another pass takes it once it has settled.
 			if e.timer.Sleep(ctx, settle) != nil {
 				return nil
 			}
+
 			continue
 		}
+
 		if !e.settle(ctx, wake, debounce) {
 			return nil
 		}
@@ -142,16 +162,19 @@ func (e *Engine) settle(ctx context.Context, wake <-chan struct{}, debounce time
 		return false
 	case <-wake:
 	}
+
 	first := e.timer.Now()
 	for {
 		if e.timer.Sleep(ctx, debounce) != nil {
 			return false
 		}
+
 		select {
 		case <-wake:
 		default:
 			return true
 		}
+
 		if e.timer.Now().Sub(first) >= maxQuiet {
 			return true
 		}
@@ -162,12 +185,15 @@ func (e *Engine) settle(ctx context.Context, wake <-chan struct{}, debounce time
 // while the directory is not there or another process holds it.
 func (e *Engine) waitLock(ctx context.Context, spec port.MirrorSpec, opts port.MirrorRunOptions, on func(port.MirrorPass)) (func() error, bool) {
 	backoff := time.Duration(0)
+
 	for {
 		release, err := e.lock(spec)
 		if err == nil {
 			return release, true
 		}
+
 		on(e.failed(e.started(spec, opts), err))
+
 		backoff = min(max(backoff*backoffGrowth, firstBackoff), maxBackoff)
 		if e.timer.Sleep(ctx, backoff) != nil {
 			return nil, false
@@ -185,6 +211,7 @@ func (e *Engine) listen(ctx context.Context, trigger func()) {
 			if connected {
 				trigger()
 			}
+
 			connected = true
 		case port.EventLibrary:
 			trigger()
@@ -201,11 +228,15 @@ func (e *Engine) listen(ctx context.Context, trigger func()) {
 func (e *Engine) watchDir(ctx context.Context, dir string, rescan time.Duration, watched *atomic.Bool, trigger func()) {
 	for {
 		_ = e.dirs.Watch(ctx, dir, pruned, func() { watched.Store(true) }, trigger) //nolint:errcheck // polling stands in
+
 		watched.Store(false)
+
 		if ctx.Err() != nil {
 			return
 		}
+
 		trigger()
+
 		if e.timer.Sleep(ctx, rescan) != nil {
 			return
 		}
@@ -222,18 +253,24 @@ func (e *Engine) poll(ctx context.Context, dir, last string, interval, rescan ti
 	// sleeps.
 	tick := e.timer.Now().Round(0)
 	full := tick
+
 	for e.timer.Sleep(ctx, interval) == nil {
 		now := e.timer.Now().Round(0)
 		if now.Sub(tick) > interval+jumpSlack || now.Sub(full) >= rescan {
 			full = now
+
 			trigger()
 		}
+
 		tick = now
+
 		if watched.Load() {
 			continue
 		}
+
 		if sig := e.look(dir); sig != last {
 			last = sig
+
 			trigger()
 		}
 	}
@@ -246,5 +283,6 @@ func (e *Engine) look(dir string) string {
 	if err != nil {
 		return "unreadable: " + err.Error()
 	}
+
 	return signature(l)
 }

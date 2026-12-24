@@ -19,22 +19,27 @@ import (
 func TestRenameChecked(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+
 	a, b := filepath.Join(dir, "a"), filepath.Join(dir, "b")
 	for _, p := range []string{a, b} {
 		if err := os.WriteFile(p, []byte(p), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	if err := renameChecked(a, b); !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
+
 	if got, _ := os.ReadFile(b); string(got) != b {
 		t.Fatalf("replaced: %q", got)
 	}
+
 	c := filepath.Join(dir, "c")
 	if err := renameChecked(a, c); err != nil {
 		t.Fatal(err)
 	}
+
 	if err := renameChecked(c, filepath.Join(b, "d")); err == nil {
 		t.Fatal("renamed below a file")
 	}

@@ -26,6 +26,7 @@ func FileName(name, ext string) string {
 	if ext == "" || strings.HasSuffix(strings.ToLower(base), "."+ext) {
 		return base
 	}
+
 	return base + "." + ext
 }
 
@@ -41,17 +42,21 @@ func Disambiguated(name string, id domain.ItemID, ext string) string {
 		if tag.Len() == idSuffixLen {
 			break
 		}
+
 		if r == '-' || r < unicode.MaxASCII && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
 			tag.WriteRune(r)
 		}
 	}
+
 	return taggedName(name, tag.String(), ext)
 }
 
+// taggedName returns name with tag added before the extension ext.
 func taggedName(name, tag, ext string) string {
 	if ext != "" && strings.HasSuffix(strings.ToLower(name), "."+ext) {
 		return fmt.Sprintf("%s (%s).%s", name[:len(name)-len(ext)-1], tag, ext)
 	}
+
 	return fmt.Sprintf("%s (%s)", name, tag)
 }
 
@@ -64,10 +69,13 @@ func AvailableName(name string, id domain.ItemID, ext string, taken func(string)
 	if !taken(NameKey(name)) {
 		return name
 	}
+
 	base := Disambiguated(name, id, ext)
+
 	candidate := base
 	for n := 2; taken(NameKey(candidate)); n++ {
 		candidate = taggedName(base, strconv.Itoa(n), ext)
 	}
+
 	return candidate
 }

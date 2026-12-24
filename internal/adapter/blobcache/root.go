@@ -53,6 +53,7 @@ func NewRoot(dir string, limits Limits, clock port.Clock, log *slog.Logger) *Roo
 	if limits == nil {
 		panic("blobcache: the budgets are required")
 	}
+
 	return &Root{base: New(dir, 0, clock, log), limits: limits}
 }
 
@@ -66,10 +67,12 @@ func (r *Root) Profile(profile string) (*Cache, error) {
 	if !nameKey.MatchString(profile) {
 		return nil, ErrProfileName
 	}
+
 	limit := r.limits(profile)
 	c := New(filepath.Join(r.base.dir, profile), limit.Bytes, r.base.clock, r.base.log)
 	c.source = limit.Source
 	c.Reconcile()
+
 	return c, nil
 }
 
@@ -80,6 +83,7 @@ func (r *Root) Peek(profile string) (*Cache, error) {
 	if !nameKey.MatchString(profile) {
 		return nil, ErrProfileName
 	}
+
 	return New(filepath.Join(r.base.dir, profile), 0, r.base.clock, r.base.log), nil
 }
 
@@ -90,16 +94,22 @@ func (r *Root) Profiles() []string {
 		if !errors.Is(err, fs.ErrNotExist) {
 			r.base.log.Debug("cache scan failed", "err", err)
 		}
+
 		return nil
 	}
+
 	var out []string
+
 	for _, e := range entries {
 		if !e.IsDir() || !nameKey.MatchString(e.Name()) || !r.isProfile(e.Name()) {
 			continue
 		}
+
 		out = append(out, e.Name())
 	}
+
 	slices.Sort(out)
+
 	return out
 }
 
@@ -110,6 +120,7 @@ func (r *Root) isProfile(name string) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -126,6 +137,7 @@ func (r *Root) RemoveLegacy() {
 		if err != nil {
 			continue
 		}
+
 		for _, e := range entries {
 			if e.Type().IsRegular() && validHash(e.Name()) {
 				if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
@@ -134,5 +146,6 @@ func (r *Root) RemoveLegacy() {
 			}
 		}
 	}
+
 	_ = os.Remove(filepath.Join(r.base.dir, legacyDir))
 }

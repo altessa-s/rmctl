@@ -1,7 +1,5 @@
 # Contributing to rmctl
 
-Thank you for your interest in contributing to rmctl! This guide will help you get started.
-
 ## Prerequisites
 
 - **Go 1.27+** — [download](https://go.dev/dl/)

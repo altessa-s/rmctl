@@ -45,6 +45,7 @@ func NewWith(it Items, service, profile string) *Store {
 	if service == "" || profile == "" {
 		panic("keychain: a service and a profile are required")
 	}
+
 	return &Store{items: it, service: service, profile: profile}
 }
 
@@ -53,6 +54,7 @@ func (s *Store) Location() string {
 	return fmt.Sprintf("Keychain service %s, accounts %s/…", s.service, s.profile)
 }
 
+// account returns the Keychain account name of the secret which.
 func (s *Store) account(which rmcloud.SecretName) string { return s.profile + "/" + string(which) }
 
 // Secret implements rmcloud.SecretStore.
@@ -61,6 +63,7 @@ func (s *Store) Secret(_ context.Context, which rmcloud.SecretName) (string, boo
 	if err != nil {
 		return "", false, fmt.Errorf("read %s from the Keychain: %w", which, err)
 	}
+
 	return v, ok, nil
 }
 
@@ -70,6 +73,7 @@ func (s *Store) Save(_ context.Context, which rmcloud.SecretName, value string) 
 	if err := s.items.Put(s.service, s.account(which), label, value); err != nil {
 		return fmt.Errorf("save %s in the Keychain: %w", which, err)
 	}
+
 	return nil
 }
 
@@ -78,5 +82,6 @@ func (s *Store) Forget(_ context.Context, which rmcloud.SecretName) error {
 	if err := s.items.Delete(s.service, s.account(which)); err != nil {
 		return fmt.Errorf("remove %s from the Keychain: %w", which, err)
 	}
+
 	return nil
 }

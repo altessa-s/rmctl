@@ -51,22 +51,28 @@ func snapshotOf(tree *domain.Tree, top domain.ItemID) *snapshot {
 		folders: map[string]domain.ItemID{"": top}, paths: map[string]string{"": libraryPath(tree, top)},
 	}
 	seen := map[domain.ItemID]bool{top: true}
+
 	var walk func(folder domain.ItemID, dir string)
+
 	walk = func(folder domain.ItemID, dir string) {
 		children := tree.Children(folder, false)
 		slices.SortFunc(children, func(a, b domain.Item) int {
 			return cmp.Or(a.Created.Compare(b.Created), strings.Compare(string(a.ID), string(b.ID)))
 		})
+
 		taken := map[string]bool{}
+
 		for _, it := range children {
 			if seen[it.ID] {
 				continue
 			}
+
 			seen[it.ID] = true
 			if !it.Kind.IsFolder() {
 				s.docs[it.ID] = cloudDoc{item: it, dir: dir}
 				continue
 			}
+
 			name := domain.SafeName(it.Name)
 			name = fetch.AvailableName(name, it.ID, "", func(key string) bool { return taken[key] })
 			taken[fetch.NameKey(name)] = true
@@ -77,6 +83,7 @@ func snapshotOf(tree *domain.Tree, top domain.ItemID) *snapshot {
 		}
 	}
 	walk(top, "")
+
 	return s
 }
 
@@ -85,6 +92,7 @@ func libraryPath(tree *domain.Tree, top domain.ItemID) string {
 	if top == domain.RootID {
 		return ""
 	}
+
 	return tree.Path(top)
 }
 
@@ -102,10 +110,12 @@ func (s *snapshot) sorted() []domain.ItemID {
 	for id := range s.docs {
 		ids = append(ids, id)
 	}
+
 	slices.SortFunc(ids, func(a, b domain.ItemID) int {
 		da, db := s.docs[a], s.docs[b]
 		return cmp.Or(strings.Compare(path.Join(da.dir, da.item.Name), path.Join(db.dir, db.item.Name)), strings.Compare(string(a), string(b)))
 	})
+
 	return ids
 }
 
@@ -152,9 +162,11 @@ func (l local) find(rel string) (*localFile, bool) {
 	if f, ok := l.files[rel]; ok {
 		return f, true
 	}
+
 	if p := l.forms[norm.NFC.String(rel)]; p != "" {
 		return l.files[p], true
 	}
+
 	return nil, false
 }
 
@@ -169,17 +181,23 @@ func scan(disk port.MirrorFiles, dir string) (local, error) {
 	if err != nil {
 		return local{}, err
 	}
+
 	out := local{files: map[string]*localFile{}, forms: map[string]string{}}
+
 	for _, e := range entries {
 		if e.Path == domain.MirrorJournalName || e.Path == domain.MirrorLockName ||
 			strings.HasPrefix(e.Path, domain.MirrorAnnotatedDir+"/") || strings.HasPrefix(e.Path, domain.MirrorRemovedDir+"/") {
 			continue
 		}
+
 		out.all++
+
 		if domain.MirrorIgnored(e.Path) || !domain.MirrorUploadable(e.Path) {
 			continue
 		}
+
 		out.files[e.Path] = &localFile{LocalEntry: e}
+
 		form := norm.NFC.String(e.Path)
 		if _, shared := out.forms[form]; shared {
 			out.forms[form] = ""
@@ -187,6 +205,7 @@ func scan(disk port.MirrorFiles, dir string) (local, error) {
 			out.forms[form] = e.Path
 		}
 	}
+
 	return out, nil
 }
 
@@ -202,7 +221,9 @@ func (l local) paths() []string {
 	for p := range l.files {
 		out = append(out, p)
 	}
+
 	slices.Sort(out)
+
 	return out
 }
 
@@ -211,16 +232,21 @@ func hash(files port.LocalFiles, dir string, f *localFile) (string, error) {
 	if f.sha != "" {
 		return f.sha, nil
 	}
+
 	r, err := files.Open(abs(dir, f.Path))
 	if err != nil {
 		return "", err
 	}
+
 	defer func() { _ = r.Close() }()
+
 	h := sha256.New()
 	if _, err = io.Copy(h, r); err != nil {
 		return "", err
 	}
+
 	f.sha = hex.EncodeToString(h.Sum(nil))
+
 	return f.sha, nil
 }
 
@@ -231,10 +257,13 @@ func abs(dir, rel string) string { return filepath.Join(dir, filepath.FromSlash(
 // time: a watch compares it from one look to the next.
 func signature(l local) string {
 	h := sha256.New()
+
 	for _, p := range l.paths() {
 		f := l.files[p]
 		_, _ = fmt.Fprintf(h, "%s\x00%d\x00%d\n", p, f.Size, f.ModTime.UnixNano()) //nolint:errcheck // a hash takes every write
 	}
+
 	_, _ = fmt.Fprintf(h, "%d", l.all) //nolint:errcheck // see above
+
 	return hex.EncodeToString(h.Sum(nil))
 }

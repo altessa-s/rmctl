@@ -32,9 +32,11 @@ func NewMirrorDisk(files *MemFiles) *MirrorDisk {
 
 var _ port.MirrorFiles = (*MirrorDisk)(nil)
 
+// fail returns the error set for method.
 func (d *MirrorDisk) fail(method string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.Fail[method]
 }
 
@@ -45,24 +47,29 @@ func (d *MirrorDisk) Scan(dir string, prune func(string) bool) ([]port.LocalEntr
 	if err := d.fail("Scan"); err != nil {
 		return nil, err
 	}
+
 	if _, isDir, _, _ := d.Files.Stat(dir); !isDir { //nolint:errcheck // the double's Stat fails only when told to
 		return nil, ErrNoFile
 	}
+
 	rels, err := d.Files.Walk(dir)
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]port.LocalEntry, 0, len(rels))
 	for _, rel := range rels {
 		slash := filepath.ToSlash(rel)
 		if pruned(slash, prune) {
 			continue
 		}
+
 		path := filepath.Join(dir, rel)
 		size, _, _, _ := d.Files.Stat(path)  //nolint:errcheck // see above
 		mtime, _, _ := d.Files.ModTime(path) //nolint:errcheck // see above
 		out = append(out, port.LocalEntry{Path: slash, Size: size, ModTime: mtime})
 	}
+
 	return out, nil
 }
 
@@ -71,12 +78,14 @@ func pruned(rel string, prune func(string) bool) bool {
 	if prune == nil {
 		return false
 	}
+
 	parts := strings.Split(rel, "/")
 	for i := 1; i < len(parts); i++ {
 		if prune(strings.Join(parts[:i], "/")) {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -85,12 +94,15 @@ func (d *MirrorDisk) Move(from, to string) error {
 	if err := d.fail("Move"); err != nil {
 		return err
 	}
+
 	if _, _, exists, _ := d.Files.Stat(to); exists { //nolint:errcheck // see Scan
 		return &fs.PathError{Op: "rename", Path: to, Err: fs.ErrExist}
 	}
+
 	if err := d.Files.MkdirAll(filepath.Dir(to)); err != nil {
 		return err
 	}
+
 	return d.Files.Rename(from, to)
 }
 
@@ -100,16 +112,22 @@ func (d *MirrorDisk) Lock(path string) (func() error, error) {
 	if err := d.fail("Lock"); err != nil {
 		return nil, err
 	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	if d.held[path] {
 		return nil, port.ErrMirrorBusy
 	}
+
 	d.held[path] = true
+
 	return func() error {
 		d.mu.Lock()
 		defer d.mu.Unlock()
+
 		delete(d.held, path)
+
 		return nil
 	}, nil
 }
@@ -118,6 +136,7 @@ func (d *MirrorDisk) Lock(path string) (func() error, error) {
 func (d *MirrorDisk) Held(path string) bool {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+
 	return d.held[path]
 }
 
@@ -132,6 +151,7 @@ type Timer struct {
 	changed  chan struct{}
 }
 
+// sleeper is a sleep function that records what it was asked to wait for.
 type sleeper struct {
 	d    time.Duration
 	done chan struct{}
@@ -146,16 +166,19 @@ var _ port.Timer = (*Timer)(nil)
 func (t *Timer) Now() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return t.now
 }
 
 // Sleep implements port.Timer.
 func (t *Timer) Sleep(ctx context.Context, d time.Duration) error {
 	s := sleeper{d: d, done: make(chan struct{})}
+
 	t.mu.Lock()
 	t.sleepers = append(t.sleepers, s)
 	t.signal()
 	t.mu.Unlock()
+
 	select {
 	case <-s.done:
 		return nil
@@ -167,8 +190,10 @@ func (t *Timer) Sleep(ctx context.Context, d time.Duration) error {
 				break
 			}
 		}
+
 		t.signal()
 		t.mu.Unlock()
+
 		return ctx.Err()
 	}
 }
@@ -183,6 +208,7 @@ func (t *Timer) signal() {
 func (t *Timer) Sleepers() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	return len(t.sleepers)
 }
 
@@ -192,9 +218,11 @@ func (t *Timer) WaitSleepers(ctx context.Context, n int) bool {
 		t.mu.Lock()
 		got, changed := len(t.sleepers), t.changed
 		t.mu.Unlock()
+
 		if got >= n {
 			return true
 		}
+
 		select {
 		case <-changed:
 		case <-ctx.Done():
@@ -207,11 +235,13 @@ func (t *Timer) WaitSleepers(ctx context.Context, n int) bool {
 func (t *Timer) Wake() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	var longest time.Duration
 	for _, s := range t.sleepers {
 		longest = max(longest, s.d)
 		close(s.done)
 	}
+
 	t.sleepers = nil
 	t.now = t.now.Add(longest)
 	t.signal()
@@ -221,6 +251,7 @@ func (t *Timer) Wake() {
 func (t *Timer) Jump(d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+
 	t.now = t.now.Add(d)
 }
 
@@ -250,12 +281,15 @@ func (w *DirWatcher) Watch(ctx context.Context, _ string, _ func(string) bool, r
 	w.mu.Lock()
 	w.starts++
 	w.mu.Unlock()
+
 	if w.Err != nil {
 		return w.Err
 	}
+
 	if w.Live {
 		ready()
 	}
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -278,5 +312,6 @@ func (w *DirWatcher) Break(err error) { w.breaks <- err }
 func (w *DirWatcher) Starts() int {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+
 	return w.starts
 }

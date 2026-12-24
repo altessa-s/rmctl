@@ -37,15 +37,18 @@ func New(log *slog.Logger) Pages {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
+
 	loggerOnce.Do(func() {
 		rmlines.SetLogger(func(level rmlines.LogLevel, message string) {
 			if level == rmlines.LogError {
 				log.Warn("rm page", "detail", message)
 				return
 			}
+
 			log.Debug("rm page", "detail", message)
 		})
 	})
+
 	return Pages{}
 }
 
@@ -55,6 +58,7 @@ func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	if err != nil {
 		return domain.Page{}, readError(err)
 	}
+
 	out := domain.Page{
 		Stats: domain.PageStats{
 			Strokes:         len(page.Strokes),
@@ -68,31 +72,38 @@ func (Pages) ReadPage(data []byte) (domain.Page, error) {
 	if page.PaperSize != nil {
 		out.Stats.PaperWidth, out.Stats.PaperHeight = page.PaperSize.Width, page.PaperSize.Height
 	}
+
 	marks, err := rmlines.HighlighterItems(data)
 	if err != nil {
 		return domain.Page{}, readError(err)
 	}
+
 	out.Stats.Marks = len(marks)
 	for _, s := range page.Strokes {
 		out.Stats.StrokesByTool[s.Tool.String()]++
 		out.Stats.StrokesByColor[s.Color.String()]++
 	}
+
 	if page.Text != nil {
 		out.Paragraphs = make([]domain.Paragraph, 0, len(page.Text.Paragraphs))
 		for _, p := range page.Text.Paragraphs {
 			out.Paragraphs = append(out.Paragraphs, paragraph(p))
 		}
 	}
+
 	for _, h := range page.Highlights {
 		hl := domain.Highlight{ID: h.ID.String(), Color: h.Color.String()}
 		if h.Text != nil {
 			hl.Text, hl.HasText = *h.Text, true
 		}
+
 		for _, r := range h.Rectangles {
 			hl.Rects = append(hl.Rects, domain.Rect{X: r.X, Y: r.Y, Width: r.Width, Height: r.Height})
 		}
+
 		out.Highlights = append(out.Highlights, hl)
 	}
+
 	return out, nil
 }
 
@@ -103,10 +114,12 @@ func (Pages) Highlights(data []byte) ([]string, error) {
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	out := make([]string, len(ids))
 	for i, id := range ids {
 		out[i] = id.String()
 	}
+
 	return out, nil
 }
 
@@ -119,12 +132,15 @@ func (Pages) Erase(data []byte, ids []string) ([]byte, error) {
 		if err != nil {
 			return nil, mapErr(err)
 		}
+
 		items = append(items, id)
 	}
+
 	out, err := rmlines.EraseItems(data, items)
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	return out, nil
 }
 
@@ -146,12 +162,15 @@ func (Pages) WritePage(d domain.PageDraft) ([]byte, error) {
 		if style, ok := draftStyle(p.Style); ok {
 			para.Style = &style
 		}
+
 		draft.Paragraphs = append(draft.Paragraphs, para)
 	}
+
 	out, err := rmlines.Write(draft)
 	if err != nil {
 		return nil, mapErr(err)
 	}
+
 	return out, nil
 }
 
@@ -175,11 +194,14 @@ func paragraph(p rmlines.Paragraph) domain.Paragraph {
 	if p.Format == nil || p.Format.Style() == rmlines.StyleUnknown {
 		return out
 	}
+
 	style := p.Format.Style()
+
 	out.Style = domain.ParagraphStyle(style)
 	if !style.IsListItem() {
 		return out
 	}
+
 	if p.Format.IsTicked() {
 		switch out.Style {
 		case domain.StyleCheckbox:
@@ -193,6 +215,7 @@ func paragraph(p rmlines.Paragraph) domain.Paragraph {
 	if level := p.Format.Level(); level > 1 {
 		out.Level = level
 	}
+
 	return out
 }
 
@@ -225,7 +248,7 @@ func draftStyle(s domain.ParagraphStyle) (uint8, bool) {
 	}
 }
 
-// Only format errors can be skipped. A failed allocation still stops the read.
+// readError returns err when the read must stop. Only format errors can be skipped. A failed allocation still stops the read.
 func readError(err error) error {
 	switch {
 	case errors.Is(err, rmlines.ErrUnsupportedVersion), errors.Is(err, rmlines.ErrUnsupportedBlockVersion):
@@ -244,5 +267,6 @@ func mapErr(err error) error {
 	if rmErr, ok := errors.AsType[*rmlines.Error](err); ok {
 		return &domain.MalformedFileError{File: "page", Reason: rmErr.Error(), Cause: err}
 	}
+
 	return err
 }

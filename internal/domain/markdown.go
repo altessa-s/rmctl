@@ -27,8 +27,9 @@ var (
 	imageInline    = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	linkInline     = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
 	wholeBold      = regexp.MustCompile(`^(\*\*|__)(.+)(\*\*|__)$`)
-	// Emphasis opens on a mark followed by a non-space and closes on one
-	// preceded by a non-space; see underscores for the other mark.
+	// strongStar matches strong emphasis made of stars. Emphasis opens on a mark
+	// followed by a non-space and closes on one preceded by a non-space; see
+	// underscores for the other mark.
 	strongStar = regexp.MustCompile(`\*\*(\S(?:.*?\S)??)\*\*`)
 	emStar     = regexp.MustCompile(`\*(\S(?:[^*]*?\S)??)\*`)
 	quoteLine  = regexp.MustCompile(`^[ \t]*>[ \t]?(.*)$`)
@@ -44,8 +45,11 @@ const thematicBreak = "———"
 // of text join into one paragraph. Tables and pictures have no place in a
 // notebook and are refused, naming their line.
 func ParseMarkdown(text string) ([]Paragraph, error) {
-	var out []Paragraph
-	var pending []string
+	var (
+		out     []Paragraph
+		pending []string
+	)
+
 	flush := func() {
 		if len(pending) > 0 {
 			out = append(out, styled(strings.Join(pending, " ")))
@@ -53,26 +57,34 @@ func ParseMarkdown(text string) ([]Paragraph, error) {
 		}
 	}
 	fenced := false
+
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for n, line := range lines {
 		line = strings.TrimRight(line, "\r")
+
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			flush()
+
 			fenced = !fenced
+
 			continue
 		}
+
 		if fenced {
 			out = append(out, Paragraph{Text: line, Style: StylePlain})
 			continue
 		}
+
 		next := ""
 		if n+1 < len(lines) {
 			next = lines[n+1]
 		}
+
 		if err := refused(n+1, line, next); err != nil {
 			return nil, err
 		}
+
 		if trimmed == "" {
 			flush()
 			continue
@@ -84,10 +96,14 @@ func ParseMarkdown(text string) ([]Paragraph, error) {
 			pending = append(pending, trimmed)
 			continue
 		}
+
 		flush()
+
 		out = append(out, p)
 	}
+
 	flush()
+
 	return out, nil
 }
 
@@ -99,6 +115,7 @@ func block(line, trimmed string) (Paragraph, bool) {
 		if trimmed[0] != '+' && breakLine.MatchString(line) {
 			return Paragraph{Text: thematicBreak, Style: StylePlain}, true
 		}
+
 		if trimmed[0] != '_' {
 			if m := bulletLine.FindStringSubmatch(line); m != nil {
 				return Paragraph{Text: inline(m[1]), Style: StyleBullet}, true
@@ -110,6 +127,7 @@ func block(line, trimmed string) (Paragraph, bool) {
 			if len(m[1]) == 1 {
 				style = StyleHeading
 			}
+
 			return Paragraph{Text: inline(m[2]), Style: style}, true
 		}
 	case '>':
@@ -123,6 +141,7 @@ func block(line, trimmed string) (Paragraph, bool) {
 			}
 		}
 	}
+
 	return Paragraph{}, false
 }
 
@@ -134,6 +153,7 @@ func refused(n int, line, next string) error {
 	if !strings.Contains(line, "|") && !strings.Contains(line, "![") {
 		return nil
 	}
+
 	switch {
 	case tableLine.MatchString(line), tableDelimiter.MatchString(line),
 		strings.Contains(next, "|") && tableDelimiter.MatchString(next):
@@ -153,6 +173,7 @@ func styled(text string) Paragraph {
 			return Paragraph{Text: inline(m[2]), Style: StyleBold}
 		}
 	}
+
 	return Paragraph{Text: inline(text), Style: StylePlain}
 }
 
@@ -161,16 +182,20 @@ func inline(text string) string {
 	if strings.Contains(text, "](") {
 		text = linkInline.ReplaceAllString(text, "$1")
 	}
+
 	if strings.Contains(text, "`") {
 		text = strings.ReplaceAll(text, "`", "")
 	}
+
 	if strings.Contains(text, "*") {
 		text = strongStar.ReplaceAllString(text, "$1")
 		text = emStar.ReplaceAllString(text, "$1")
 	}
+
 	if strings.Contains(text, "_") {
 		text = underscores(underscores(text, "__"), "_")
 	}
+
 	return strings.TrimSpace(text)
 }
 
@@ -181,31 +206,40 @@ func inline(text string) string {
 // single mark holds no underscore. One pass, left to right.
 func underscores(text, mark string) string {
 	var b strings.Builder
+
 	i := 0
 	for i < len(text) {
 		j := strings.Index(text[i:], mark)
 		if j < 0 {
 			break
 		}
+
 		j += i
+
 		start := j + len(mark)
 		if !opens(text, j, start) {
 			b.WriteString(text[i:start])
 			i = start
+
 			continue
 		}
+
 		k, ok := closer(text, start, mark)
 		if !ok {
 			// Nothing up to k closes this mark; a later one may open there.
 			b.WriteString(text[i:k])
 			i = k
+
 			continue
 		}
+
 		b.WriteString(text[i:j])
 		b.WriteString(text[start:k])
 		i = k + len(mark)
 	}
+
 	b.WriteString(text[i:])
+
 	return b.String()
 }
 
@@ -214,7 +248,9 @@ func opens(text string, j, start int) bool {
 	if start >= len(text) || text[start] == '_' || isSpace(text[start]) {
 		return false
 	}
+
 	before, _ := utf8.DecodeLastRuneInString(text[:j])
+
 	return j == 0 || !wordRune(before)
 }
 
@@ -226,13 +262,16 @@ func closer(text string, from int, mark string) (int, bool) {
 		if text[k] != '_' {
 			continue
 		}
+
 		if strings.HasPrefix(text[k:], mark) && closes(text, k, mark) {
 			return k, true
 		}
+
 		if len(mark) == 1 || (strings.HasPrefix(text[k:], mark) && opens(text, k, k+len(mark))) {
 			return k, false
 		}
 	}
+
 	return len(text), false
 }
 
@@ -242,12 +281,16 @@ func closes(text string, k int, mark string) bool {
 	if isSpace(text[k-1]) || text[k-1] == '_' || (end < len(text) && text[end] == '_') {
 		return false
 	}
+
 	after, _ := utf8.DecodeRuneInString(text[end:])
+
 	return end == len(text) || !wordRune(after)
 }
 
+// isSpace reports whether c is a space or a tab.
 func isSpace(c byte) bool { return c == ' ' || c == '\t' }
 
+// wordRune reports whether r is part of a word.
 func wordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 // ParsePlainText turns text into notebook paragraphs, one per line; a blank
@@ -255,9 +298,11 @@ func wordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.I
 func ParsePlainText(text string) []Paragraph {
 	text = strings.TrimSuffix(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	lines := strings.Split(text, "\n")
+
 	out := make([]Paragraph, len(lines))
 	for i, line := range lines {
 		out[i] = Paragraph{Text: strings.TrimRight(line, "\r"), Style: StylePlain}
 	}
+
 	return out
 }

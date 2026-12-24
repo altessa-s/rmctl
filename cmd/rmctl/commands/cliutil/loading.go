@@ -29,6 +29,7 @@ func Loading(streams Streams) port.LoadObserver {
 	if !streams.IsTerminal {
 		return nil
 	}
+
 	after := streams.After
 	if after == nil {
 		after = func(d time.Duration, f func()) func() {
@@ -36,9 +37,11 @@ func Loading(streams Streams) port.LoadObserver {
 			return func() { timer.Stop() }
 		}
 	}
+
 	return &loading{line: newStatusLine(streams), now: streams.clock(), after: after}
 }
 
+// loading draws the progress of loading the library index.
 type loading struct {
 	mu    sync.Mutex
 	line  statusLine
@@ -54,16 +57,20 @@ type loading struct {
 	done, total int
 }
 
+// LoadProgress records that done of total index entries are loaded.
 func (l *loading) LoadProgress(done, total int) {
 	l.mu.Lock()
+
 	l.done, l.total = done, total
 	if l.active {
 		if l.shown && l.now().Sub(l.drawn) >= redraw {
 			l.draw()
 		}
 		l.mu.Unlock()
+
 		return
 	}
+
 	l.active = true
 	l.load++
 	load := l.load
@@ -80,25 +87,31 @@ func (l *loading) LoadProgress(done, total int) {
 func (l *loading) show(load int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	if !l.active || l.load != load || l.shown {
 		return
 	}
+
 	l.shown = true
 	l.draw()
 }
 
+// draw writes the current state of the loading line.
 func (l *loading) draw() {
 	l.drawn = l.now()
 	l.line.draw(LoadingLine(l.done, l.total))
 }
 
+// LoadDone clears the loading line.
 func (l *loading) LoadDone() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+
 	if l.stop != nil {
 		l.stop()
 		l.stop = nil
 	}
+
 	l.line.erase()
 	l.active, l.shown = false, false
 }

@@ -17,6 +17,7 @@ func folder(tree *domain.Tree, query string, all bool) (domain.ItemID, error) {
 	if query == "" || query == "/" {
 		return domain.RootID, nil
 	}
+
 	it, found, err := tree.Resolve(query, all)
 	switch {
 	case err != nil:
@@ -26,6 +27,7 @@ func folder(tree *domain.Tree, query string, all bool) (domain.ItemID, error) {
 	case !it.Kind.IsFolder():
 		return "", fmt.Errorf("%s: %w", query, domain.ErrNotAFolder)
 	}
+
 	return it.ID, nil
 }
 
@@ -36,10 +38,12 @@ func (s *Service) Usage(ctx context.Context, query string, depth int, all bool) 
 	if err != nil {
 		return nil, domain.Usage{}, err
 	}
+
 	root, err := folder(tree, query, all)
 	if err != nil {
 		return nil, domain.Usage{}, err
 	}
+
 	return tree, tree.Usage(root, max(depth, 0), all), nil
 }
 
@@ -50,9 +54,11 @@ func (s *Service) Duplicates(ctx context.Context, query string, all bool) (*doma
 	if err != nil {
 		return nil, nil, err
 	}
+
 	root, err := folder(tree, query, all)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return tree, tree.Duplicates(root, all), nil
 }

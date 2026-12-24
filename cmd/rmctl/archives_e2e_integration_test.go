@@ -21,6 +21,7 @@ import (
 func TestE2E_ArchiveRoundTrip(t *testing.T) {
 	e := newE2E(t)
 	e.register()
+
 	const id = "a0000000-0000-4000-8000-0000000000e2"
 	e.cloud.Seed(t,
 		clouddouble.Item{ID: "f0000000-0000-4000-8000-0000000000e2", Name: "Restored", Kind: clouddouble.Folder},
@@ -37,9 +38,11 @@ func TestE2E_ArchiveRoundTrip(t *testing.T) {
 	if !strings.Contains(listing, id) || strings.Contains(listing, "Notes") || !strings.Contains(listing, ".rm") {
 		t.Fatalf("rmdoc (names masked):\n%s", listing)
 	}
+
 	if raw := e.ok("rmdoc", archive, "--raw"); !strings.Contains(raw, "Notes\tnotebook\t") {
 		t.Fatalf("rmdoc --raw:\n%s", raw)
 	}
+
 	if offline := e.ok("text", archive); offline != cloudText {
 		t.Fatalf("offline text differs:\n%q\n%q", offline, cloudText)
 	}
@@ -51,24 +54,30 @@ func TestE2E_ArchiveRoundTrip(t *testing.T) {
 	if plan := e.ok("put", archive, "/Restored", "--dry-run"); !strings.Contains(plan, "would import\t") || !strings.Contains(plan, "\t"+id+"\t") || len(e.cloud.Records(t)) != planned {
 		t.Fatalf("dry run: %q, %d → %d records", plan, planned, len(e.cloud.Records(t)))
 	}
+
 	out := e.ok("put", archive, "/Restored", "--yes")
 	if !strings.HasPrefix(out, "imported\t") || !strings.Contains(out, "\t"+id+"\t") {
 		t.Fatalf("import of a held identifier: %q", out)
 	}
+
 	if after := len(e.cloud.Records(t)); after != before+1 {
 		t.Fatalf("records %d → %d", before, after)
 	}
+
 	var listed []map[string]any
 	if err := json.Unmarshal([]byte(e.ok("ls", "/Restored", "--json")), &listed); err != nil || len(listed) != 1 {
 		t.Fatalf("ls /Restored: %v %v", listed, err)
 	}
+
 	copyID := listed[0]["id"].(string)
 	if copyID == id {
 		t.Fatal("the copy kept the original's identifier")
 	}
+
 	if again := e.ok("text", copyID); again != cloudText {
 		t.Fatalf("the imported copy's text differs:\n%q\n%q", again, cloudText)
 	}
+
 	if e.cloud.Metadata(t, id)["parent"] != "" {
 		t.Fatal("the original moved")
 	}

@@ -32,36 +32,47 @@ func (c *Cache) Preview(ctx context.Context, key, name string, draw func(w io.Wr
 	if !validHash(key) {
 		return "", false, fmt.Errorf("blobcache: %q is not a sha256 hash", key)
 	}
+
 	if name == "" || name != filepath.Base(name) || strings.HasPrefix(name, ".") || strings.ContainsAny(name, `/\`) {
 		return "", false, fmt.Errorf("%w: %q", ErrPreviewName, name)
 	}
+
 	dir := filepath.Join(c.dir, SpaceRendered)
 	entry := filepath.Join(dir, key)
+
 	path := filepath.Join(entry, name)
 	if kept(path) {
 		now := c.clock.Now()
 		_ = os.Chtimes(entry, now, now)
+
 		return path, false, nil
 	}
+
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
+
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return "", false, err
 	}
+
 	stage, err := os.MkdirTemp(dir, "."+key+".*.part")
 	if err != nil {
 		return "", false, err
 	}
+
 	defer func() { _ = os.RemoveAll(stage) }()
+
 	f, err := os.OpenFile(filepath.Join(stage, name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode) // #nosec G304 -- a plain file name, checked above
 	if err != nil {
 		return "", false, err
 	}
+
 	counter := &counting{w: f}
 	if err = writeStaged(f, func() error { return draw(counter) }); err != nil {
 		return "", false, err
 	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// A drawing kept under another name, or left half there, goes first.
@@ -71,11 +82,14 @@ func (c *Cache) Preview(ctx context.Context, key, name string, draw func(w io.Wr
 			// Another process kept the same drawing in between.
 			return path, true, nil
 		}
+
 		return "", false, err
 	}
+
 	now := c.clock.Now()
 	_ = os.Chtimes(entry, now, now)
 	c.account(counter.n, entry)
+
 	return path, true, nil
 }
 

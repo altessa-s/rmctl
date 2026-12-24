@@ -22,9 +22,6 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
-// DefaultJobs is how many files a mirror downloads at once.
-const DefaultJobs = 4
-
 // Service implements port.Fetcher.
 type Service struct {
 	lib      *library.Library
@@ -48,9 +45,11 @@ func New(lib *library.Library, blobs port.BlobStore, files port.LocalFiles, arch
 	case archives == nil:
 		panic("fetch: ArchiveWriter is required")
 	}
+
 	if clk == nil {
 		panic("fetch: Clock is required")
 	}
+
 	return &Service{lib: lib, blobs: blobs, files: files, archives: archives, clock: clk}
 }
 
@@ -60,17 +59,21 @@ func (s *Service) Get(ctx context.Context, query, dest string, progress port.Pro
 	if err != nil {
 		return "", err
 	}
+
 	original, ok := it.Original()
 	if !ok {
 		return "", fmt.Errorf("%s: %w", it.Name, domain.ErrNoOriginal)
 	}
+
 	path, err := s.destination(dest, FileName(it.Name, original.Extension()))
 	if err != nil {
 		return "", err
 	}
+
 	err = s.files.Produce(ctx, path, func(w io.Writer) error {
 		return s.blobs.Download(ctx, original, w, progress)
 	})
+
 	return path, err
 }
 
@@ -86,22 +89,28 @@ func (s *Service) Export(ctx context.Context, queries []string, dest string, pro
 	if err != nil {
 		return port.ExportReport{}, err
 	}
+
 	docs, name, err := ExportPlan(tree, queries)
 	if err != nil {
 		return port.ExportReport{}, err
 	}
+
 	seen := map[string]bool{}
+
 	for _, it := range docs {
 		for _, f := range it.Files {
 			if cerr := s.archives.CheckName(f.Name); cerr != nil {
 				return port.ExportReport{}, fmt.Errorf("%s: %w", it.Name, cerr)
 			}
+
 			if seen[f.Name] {
 				return port.ExportReport{}, fmt.Errorf("%s: %q is in the archive twice: %w", it.Name, f.Name, ErrRepeatedEntry)
 			}
+
 			seen[f.Name] = true
 		}
 	}
+
 	path, err := s.destination(dest, SafeName(name)+".rmdoc")
 	if err != nil {
 		return port.ExportReport{}, err
@@ -112,6 +121,7 @@ func (s *Service) Export(ctx context.Context, queries []string, dest string, pro
 	if err != nil && files == 0 {
 		return port.ExportReport{}, err
 	}
+
 	return port.ExportReport{Path: path, Documents: len(docs), Files: files}, err
 }
 
@@ -128,22 +138,27 @@ func (s *Service) pack(ctx context.Context, docs []domain.Item, path string, pro
 			err = errors.Join(err, fmt.Errorf("remove the staging directory %s: %w", stage, rerr))
 		}
 	}()
+
 	archive, n, err := Pack(ctx, s.blobs, s.files, s.archives, docs, stage, progress)
 	if err != nil {
 		return 0, err
 	}
+
 	err = s.files.Produce(ctx, path, func(w io.Writer) error {
 		r, oerr := s.files.Open(archive)
 		if oerr != nil {
 			return oerr
 		}
 		defer func() { _ = r.Close() }()
+
 		_, cerr := io.Copy(w, r)
+
 		return cerr
 	})
 	if err != nil {
 		return 0, err
 	}
+
 	return n, nil
 }
 
@@ -157,36 +172,47 @@ func Pack(
 	docs []domain.Item, stage string, progress func(port.SyncProgress),
 ) (string, int, error) {
 	var sources []port.ArchiveSource
+
 	sizes := make([]int64, len(docs))
 	for i, it := range docs {
 		for _, f := range it.Files {
 			sizes[i] += f.Size
 		}
 	}
+
 	tracker := transfer.New(progress, sizes)
+
 	for i, it := range docs {
 		var offset int64
+
 		update := tracker.File(i)
+
 		for _, f := range it.Files {
 			// The record name may hold a slash: the file is named by its count.
 			local := filepath.Join(stage, strconv.Itoa(len(sources)))
+
 			var fileProgress port.Progress
 			if update != nil {
 				fileProgress = func(n, _ int64) { update(offset+n, sizes[i]) }
 			}
+
 			derr := files.Produce(ctx, local, func(w io.Writer) error { return blobs.Download(ctx, f, w, fileProgress) })
 			if derr != nil {
 				return "", 0, fmt.Errorf("download %s: %w", f.Name, derr)
 			}
+
 			sources = append(sources, port.ArchiveSource{Name: f.Name, Path: local})
 			offset += f.Size
 		}
+
 		tracker.Finish(i)
 	}
+
 	archive := filepath.Join(stage, "archive.rmdoc")
 	if err := archives.WriteArchive(archive, sources); err != nil {
 		return "", 0, err
 	}
+
 	return archive, len(sources), nil
 }
 
@@ -196,26 +222,33 @@ func (s *Service) Mirror(ctx context.Context, query, dir string, opts port.Mirro
 	if err != nil {
 		return port.MirrorReport{}, err
 	}
+
 	report := port.MirrorReport{Skipped: p.Skipped}
 	for _, d := range p.Dirs {
 		if err = s.files.MkdirAll(d); err != nil {
 			return report, err
 		}
 	}
+
 	sizes := make([]int64, len(p.Files))
 	for i, pf := range p.Files {
 		sizes[i] = pf.File.Size
 	}
+
 	tracker := transfer.New(opts.Progress, sizes)
+
 	indexes := make([]int, len(p.Files))
 	for i := range indexes {
 		indexes[i] = i
 	}
+
 	var written, skipped atomic.Int64
+
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
+
 	err = concurrency.Process(ctx, indexes, func(ctx context.Context, i int) error {
 		wrote, ferr := s.mirrorFile(ctx, p.Files[i], opts.Incremental, tracker.File(i))
 		if wrote {
@@ -223,19 +256,24 @@ func (s *Service) Mirror(ctx context.Context, query, dir string, opts port.Mirro
 		} else if ferr == nil {
 			skipped.Add(1)
 		}
+
 		if ferr == nil {
 			tracker.Finish(i)
 		}
+
 		return ferr
 	}, concurrency.WithConcurrency[int](jobs), concurrency.WithStopOnError[int]())
 	report.Written = int(written.Load())
+
 	report.Skipped += int(skipped.Load())
 	if err != nil {
 		return report, err
 	}
+
 	if opts.Delete {
 		report.Deleted, err = s.prune(dir, p)
 	}
+
 	return report, err
 }
 
@@ -245,9 +283,11 @@ func (s *Service) plan(ctx context.Context, query, dir string) (MirrorPlan, erro
 	if err != nil {
 		return MirrorPlan{}, err
 	}
+
 	if query == "" || query == "/" {
 		return Plan(tree, domain.RootID, dir), nil
 	}
+
 	it, found, err := tree.Resolve(query, false)
 	switch {
 	case err != nil:
@@ -267,16 +307,19 @@ func (s *Service) mirrorFile(ctx context.Context, pf PlannedFile, incremental bo
 		if err != nil {
 			return false, err
 		}
+
 		if exists && !isDir && size == pf.File.Size {
 			return false, nil
 		}
 	}
+
 	err := s.files.Produce(ctx, pf.Path, func(w io.Writer) error {
 		return s.blobs.Download(ctx, pf.File, w, progress)
 	})
 	if err != nil {
 		return false, fmt.Errorf("download %s: %w", pf.Path, err)
 	}
+
 	return true, nil
 }
 
@@ -286,21 +329,27 @@ func (s *Service) prune(dir string, p MirrorPlan) (int, error) {
 	for _, f := range p.Files {
 		keep[filepath.Clean(f.Path)] = true
 	}
+
 	local, err := s.files.Walk(dir)
 	if err != nil {
 		return 0, err
 	}
+
 	deleted := 0
+
 	for _, rel := range local {
 		path := filepath.Join(dir, rel)
 		if keep[filepath.Clean(path)] {
 			continue
 		}
+
 		if err := s.files.Remove(path); err != nil {
 			return deleted, err
 		}
+
 		deleted++
 	}
+
 	return deleted, nil
 }
 
@@ -310,16 +359,20 @@ func (s *Service) document(ctx context.Context, query string) (domain.Item, erro
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	it, found, err := tree.Resolve(query, true)
 	if err != nil {
 		return domain.Item{}, err
 	}
+
 	if !found {
 		return domain.Item{}, domain.ErrNotFound
 	}
+
 	if it.Kind.IsFolder() {
 		return domain.Item{}, fmt.Errorf("%s is a folder: %w", it.Name, domain.ErrNoOriginal)
 	}
+
 	return it, nil
 }
 
@@ -336,12 +389,15 @@ func Destination(files port.LocalFiles, dest, name string) (string, error) {
 	if dest == "" {
 		return name, nil
 	}
+
 	_, isDir, exists, err := files.Stat(dest)
 	if err != nil {
 		return "", err
 	}
+
 	if (exists && isDir) || strings.HasSuffix(dest, "/") || strings.HasSuffix(dest, string(filepath.Separator)) {
 		return filepath.Join(dest, name), nil
 	}
+
 	return dest, nil
 }

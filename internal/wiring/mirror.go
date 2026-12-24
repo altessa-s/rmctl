@@ -31,10 +31,12 @@ func (m mirrorConfig) Mirrors() ([]port.MirrorSpec, error) {
 	if err != nil {
 		return nil, err
 	}
+
 	out := make([]port.MirrorSpec, 0, len(tables))
 	for _, t := range tables {
 		out = append(out, port.MirrorSpec(t))
 	}
+
 	return out, nil
 }
 
@@ -64,12 +66,15 @@ func (e engines) Open(profile string) (port.MirrorEngine, func() error, error) {
 	if profile == "" || profile == e.profile {
 		return e.own, func() error { return nil }, nil
 	}
+
 	opts := e.opts
 	opts.Profile, opts.ReadOnly = profile, false
+
 	svc, err := Build(opts)
 	if err != nil {
 		return nil, nil, err
 	}
+
 	return svc.MirrorEngine, svc.Close, nil
 }
 
@@ -90,11 +95,13 @@ func LogDir(cfg config.Config) string { return filepath.Join(cfg.ConfigRoot, "lo
 // running this very rmctl.
 func mirrorService(cfg config.Config, opts Options, timer port.Timer) port.MirrorService {
 	env := map[string]string{}
+
 	for _, k := range serviceEnv {
 		if v := opts.Env[k]; v != "" {
 			env[k] = v
 		}
 	}
+
 	program, err := os.Executable()
 	if err == nil {
 		program = autostart.StableExecutable(program, func(p string) bool {
@@ -102,15 +109,19 @@ func mirrorService(cfg config.Config, opts Options, timer port.Timer) port.Mirro
 			return serr == nil
 		})
 	}
+
 	o := autostart.Options{GOOS: runtime.GOOS, LogDir: LogDir(cfg), ConfigHome: opts.Env["XDG_CONFIG_HOME"], Runner: opts.ServiceRunner}
+
 	o.Home, _ = os.UserHomeDir() //nolint:errcheck // a missing home makes the definition's path fail to write, which says so
 	if u, uerr := user.Current(); uerr == nil {
 		o.UID, o.User = u.Uid, u.Username
 	} else {
 		o.UID = strconv.Itoa(os.Getuid())
 	}
+
 	if opts.ServiceHome != "" {
 		o.Home = opts.ServiceHome
 	}
+
 	return mirror.NewAutostart(autostart.New(o), program, env, timer)
 }

@@ -31,13 +31,16 @@ type ExitError struct {
 	Err  error
 }
 
+// Error returns the message of the wrapped error.
 func (e *ExitError) Error() string {
 	if e.Err == nil {
 		return fmt.Sprintf("exit status %d", e.Code)
 	}
+
 	return e.Err.Error()
 }
 
+// Unwrap returns the wrapped error.
 func (e *ExitError) Unwrap() error { return e.Err }
 
 // Usage marks err as a usage error: exit code 2.
@@ -45,6 +48,7 @@ func Usage(err error) error {
 	if err == nil {
 		return nil
 	}
+
 	return &ExitError{Code: CodeUsage, Err: err}
 }
 
@@ -61,9 +65,11 @@ func ExitCode(err error) int {
 	if err == nil {
 		return CodeOK
 	}
+
 	if exit, ok := errors.AsType[*ExitError](err); ok {
 		return exit.Code
 	}
+
 	switch {
 	case errors.Is(err, ErrInterrupted):
 		return CodeInterrupted
@@ -90,6 +96,7 @@ func isCobraUsage(err error) bool {
 			return true
 		}
 	}
+
 	return false
 }
 
@@ -110,8 +117,10 @@ func Interrupted(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
+
 	if errors.Is(context.Cause(ctx), ErrInterrupted) {
 		return ErrInterrupted
 	}
+
 	return err
 }

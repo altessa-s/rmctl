@@ -21,22 +21,32 @@ var synced = port.SyncReport{ //nolint:gochecknoglobals // a test answer
 	Bytes: 3 << 20, Needed: 4 << 20, CacheBytes: 5 << 20, Budget: 512 << 20, BudgetSource: port.BudgetFromDefault,
 }
 
+// TestSync pins that sync defaults to the root, passes its path and flags to the service, and
+// matches the plain and JSON goldens.
 func TestSync(t *testing.T) {
 	t.Parallel()
+
 	f := &clitest.Fake{Synced: synced}
+
 	r := run(t, f, clitest.Options{}, "sync")
 	if r.Code != 0 || f.Calls()[0] != "Sync / jobs=0" {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
 	}
+
 	clitest.Golden(t, "sync", r.Out)
+
 	f = &clitest.Fake{Synced: synced}
+
 	r = run(t, f, clitest.Options{}, "sync", "/Books", "--files", "--all", "--force", "-j", "8", "--json")
 	if r.Code != 0 || f.Calls()[0] != "Sync /Books files all force jobs=8" {
 		t.Fatalf("%d %v %v", r.Code, r.Error, f.Calls())
 	}
+
 	clitest.Golden(t, "sync-json", r.Out)
+
 	current := synced
 	current.Current, current.Fetched, current.Bytes = true, 0, 0
+
 	r = run(t, &clitest.Fake{Synced: current}, clitest.Options{}, "sync")
 	if !strings.HasPrefix(r.Out, "current\tyes\n") && !strings.HasPrefix(r.Out, "current\ttrue\n") {
 		t.Fatalf("%q", r.Out)
@@ -44,18 +54,23 @@ func TestSync(t *testing.T) {
 	// A budget of 0 is no limit: a person reads "unlimited", --json 0.
 	unlimited := synced
 	unlimited.Budget, unlimited.BudgetSource = 0, port.BudgetFromProfile
+
 	r = run(t, &clitest.Fake{Synced: unlimited}, clitest.Options{}, "sync")
 	if r.Code != 0 || !strings.Contains(r.Out, "budget\tunlimited\nbudget_source\tprofile\n") {
 		t.Fatalf("%d %q", r.Code, r.Out)
 	}
+
 	r = run(t, &clitest.Fake{Synced: unlimited}, clitest.Options{}, "sync", "--json")
 	if !strings.Contains(r.Out, `"budget": 0,`) || !strings.Contains(r.Out, `"budget_source": "profile"`) {
 		t.Fatalf("%q", r.Out)
 	}
 }
 
+// TestSyncUsage pins that two paths, a bad --jobs value and --no-cache are usage errors that never
+// reach the service, and that sync is refused offline.
 func TestSyncUsage(t *testing.T) {
 	t.Parallel()
+
 	for _, args := range [][]string{
 		{"sync", "/a", "/b"},
 		{"sync", "--jobs", "-1"},
@@ -69,17 +84,21 @@ func TestSyncUsage(t *testing.T) {
 	}
 	// sync asks the cloud whether the cache is current: never offline.
 	f := &clitest.Fake{Offline: true}
+
 	r := run(t, f, clitest.Options{}, "sync", "--offline")
 	if r.Code != cliutil.CodeUsage || !strings.Contains(r.Error.Error(), "needs the cloud") || len(f.Calls()) != 0 {
 		t.Fatalf("%d %v", r.Code, r.Error)
 	}
 }
 
+// TestSyncErrors pins that a sync over the cache budget names the setting that chose the budget and
+// the size to raise it to.
 func TestSyncErrors(t *testing.T) {
 	t.Parallel()
 	// The refusal names the setting that chose the profile's budget.
 	const head = "sync /Books: it needs 700.0 MiB in the cache of profile work, and the budget is 512.0 MiB; no page or original was downloaded, " +
 		"though the indexes and metadata that measure the library may have been read into the cache. "
+
 	for source, advice := range map[string]string{
 		port.BudgetFromEnv:     "Raise RMCTL_CACHE_BUDGET, which bounds every profile, to at least 701MiB (0 is no limit)",
 		port.BudgetFromProfile: "Raise the budget to at least 701MiB with budget under [profiles.work.cache] in config.toml (0 is no limit)",
@@ -89,6 +108,7 @@ func TestSyncErrors(t *testing.T) {
 	} {
 		over := &port.OverBudgetError{Needed: 700<<20 + 1, Budget: 512 << 20, Source: source}
 		r := run(t, &clitest.Fake{Err: over}, clitest.Options{}, "sync", "/Books", "-P", "work")
+
 		want := head + advice + ", or sync a smaller path"
 		if r.Code != cliutil.CodeError || r.Error.Error() != want {
 			t.Errorf("%s: %d\n%v\n%s", source, r.Code, r.Error, want)
@@ -98,6 +118,7 @@ func TestSyncErrors(t *testing.T) {
 	// the budget, even when it measured less.
 	over := &port.OverBudgetError{Needed: 300 << 20, Budget: 512 << 20, Source: port.BudgetFromEnv, Evicted: true}
 	r := run(t, &clitest.Fake{Err: over}, clitest.Options{}, "sync", "/Books", "-P", "work")
+
 	want := "sync /Books: it needs at least 300.0 MiB in the cache of profile work, and not all of it stays within the budget of 512.0 MiB; " +
 		"the sync is not recorded as complete. Raise RMCTL_CACHE_BUDGET, which bounds every profile, to at least 513MiB (0 is no limit), " +
 		"or sync a smaller path"
@@ -112,8 +133,11 @@ func TestSyncErrors(t *testing.T) {
 	}
 }
 
+// TestSyncProgressOnlyOnATerminal pins that sync draws a progress bar on stderr at a terminal,
+// throttled to the first and last updates, and prints none off a terminal.
 func TestSyncProgressOnlyOnATerminal(t *testing.T) {
 	t.Parallel()
+
 	steps := []port.SyncProgress{
 		{FilesTotal: 2, BytesTotal: 2048},
 		{Files: 1, FilesTotal: 2, Bytes: 1024, BytesTotal: 2048},
@@ -122,6 +146,7 @@ func TestSyncProgressOnlyOnATerminal(t *testing.T) {
 	if r := run(t, &clitest.Fake{Synced: synced, SyncSteps: steps}, clitest.Options{}, "sync"); r.Err != "" {
 		t.Fatalf("progress off a terminal: %q", r.Err)
 	}
+
 	r := run(t, &clitest.Fake{Synced: synced, SyncSteps: steps}, clitest.Options{Terminal: true}, "sync")
 	// The first drawing, then the finished line; the one between comes
 	// within a tenth of a second and is skipped.
@@ -129,14 +154,18 @@ func TestSyncProgressOnlyOnATerminal(t *testing.T) {
 		!strings.Contains(r.Err, "\r\x1b[Ksyncing [====================] 100%  2.0 KiB/2.0 KiB  2/2 files") || !strings.HasSuffix(r.Err, "\r\x1b[K") {
 		t.Fatalf("%q", r.Err)
 	}
+
 	r = run(t, &clitest.Fake{Synced: synced, SyncSteps: steps}, clitest.Options{Terminal: true, Env: map[string]string{"TERM": "dumb"}}, "sync")
 	if strings.Contains(r.Err, "\x1b") || !strings.HasPrefix(r.Err, "\rsyncing [") {
 		t.Fatalf("escape sequences on a dumb terminal: %q", r.Err)
 	}
 }
 
+// TestReadsRunOffline pins that get, export, mget and backup run with --offline, while backup
+// restore still needs the cloud.
 func TestReadsRunOffline(t *testing.T) {
 	t.Parallel()
+
 	for _, args := range [][]string{
 		{"get", "x"},
 		{"export", "x", "-o", "y"},

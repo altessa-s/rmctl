@@ -224,11 +224,13 @@ type RenderTreeReport struct {
 // Count is how many documents have the status.
 func (r RenderTreeReport) Count(status RenderStatus) int {
 	n := 0
+
 	for _, d := range r.Documents {
 		if d.Status == status {
 			n++
 		}
 	}
+
 	return n
 }
 

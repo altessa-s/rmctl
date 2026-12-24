@@ -30,6 +30,7 @@ func NewVault(backend port.SecretsBackend, values map[string]string) *Vault {
 	if values == nil {
 		values = map[string]string{}
 	}
+
 	return &Vault{backend: backend, values: maps.Clone(values), Fail: map[string]error{}}
 }
 
@@ -46,10 +47,13 @@ func (v *Vault) Names() []string { return []string{port.DeviceToken, "deviceID",
 func (v *Vault) Get(_ context.Context, name string) (string, bool, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
 	if err := v.Fail["Get"]; err != nil {
 		return "", false, err
 	}
+
 	value, ok := v.values[name]
+
 	return value, ok, nil
 }
 
@@ -57,10 +61,13 @@ func (v *Vault) Get(_ context.Context, name string) (string, bool, error) {
 func (v *Vault) Put(_ context.Context, name, value string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
 	if err := v.Fail["Put"]; err != nil {
 		return err
 	}
+
 	v.values[name] = value
+
 	return nil
 }
 
@@ -68,10 +75,13 @@ func (v *Vault) Put(_ context.Context, name, value string) error {
 func (v *Vault) Delete(_ context.Context, name string) error {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
 	if err := v.Fail["Delete"]; err != nil {
 		return err
 	}
+
 	delete(v.values, name)
+
 	return nil
 }
 
@@ -79,6 +89,7 @@ func (v *Vault) Delete(_ context.Context, name string) error {
 func (v *Vault) Values() map[string]string {
 	v.mu.Lock()
 	defer v.mu.Unlock()
+
 	return maps.Clone(v.values)
 }
 
@@ -141,11 +152,13 @@ func ValidName(name string) bool {
 	if name == "" {
 		return false
 	}
+
 	for _, r := range name {
 		if r == ' ' || (r >= 'A' && r <= 'Z') {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -153,6 +166,7 @@ func ValidName(name string) bool {
 func NewProfiles(profiles map[string]*ProfileState) *Profiles {
 	p := &Profiles{profiles: map[string]*ProfileState{}, clouds: map[string]*Cloud{}, Fail: map[string]error{}}
 	maps.Copy(p.profiles, profiles)
+
 	return p
 }
 
@@ -160,24 +174,30 @@ func NewProfiles(profiles map[string]*ProfileState) *Profiles {
 func (p *Profiles) State(name string) *ProfileState {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return p.state(name)
 }
 
+// state returns the state of profile name, creating it when missing.
 func (p *Profiles) state(name string) *ProfileState {
 	st, ok := p.profiles[name]
 	if !ok {
 		st = &ProfileState{}
 		p.profiles[name] = st
 	}
+
 	if st.Settings.Backend == "" {
 		st.Settings.Backend = port.SecretsFile
 	}
+
 	if st.File == nil {
 		st.File = NewVault(port.SecretsFile, nil)
 	}
+
 	if st.Keychain == nil {
 		st.Keychain = NewVault(port.SecretsKeychain, nil)
 	}
+
 	return st
 }
 
@@ -186,12 +206,14 @@ func (p *Profiles) state(name string) *ProfileState {
 func (p *Profiles) Cloud(name string) *Cloud {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	c, ok := p.clouds[name]
 	if !ok {
 		c = NewCloud()
 		c.ValidCode = "abcdefgh"
 		p.clouds[name] = c
 	}
+
 	return c
 }
 
@@ -199,32 +221,42 @@ func (p *Profiles) Cloud(name string) *Cloud {
 func (p *Profiles) Calls() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	return slices.Clone(p.calls)
 }
 
+// begin records the call of method on profile name and returns the error set for it.
 func (p *Profiles) begin(method, name string) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	p.calls = append(p.calls, method+" "+name)
 	if err := p.Fail[method]; err != nil {
 		return err
 	}
+
 	if name != "" && !ValidName(name) {
 		return ErrBadName
 	}
+
 	return nil
 }
 
+// names returns the names of the profiles that keep accepts.
 func (p *Profiles) names(keep func(*ProfileState) bool) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	var out []string
+
 	for name, st := range p.profiles {
 		if keep(st) {
 			out = append(out, name)
 		}
 	}
+
 	slices.Sort(out)
+
 	return out
 }
 
@@ -233,6 +265,7 @@ func (p *Profiles) Names() ([]string, error) {
 	if err := p.begin("Names", ""); err != nil {
 		return nil, err
 	}
+
 	return p.names(func(st *ProfileState) bool { return st.Dir || st.Table }), nil
 }
 
@@ -241,17 +274,22 @@ func (p *Profiles) Settings(name string) (port.ProfileSettings, error) {
 	if err := p.begin("Settings", name); err != nil {
 		return port.ProfileSettings{}, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
 	s := st.Settings
+
 	s.Name, s.DirExists, s.Table = name, st.Dir, st.Table
 	if s.ConfigDir == "" {
 		s.ConfigDir = "/config/" + name
 	}
+
 	if s.ConfigFile == "" {
 		s.ConfigFile = "/config/config.toml"
 	}
+
 	return s, nil
 }
 
@@ -260,12 +298,15 @@ func (p *Profiles) Vaults(name string) ([]port.SecretVault, error) {
 	if err := p.begin("Vaults", name); err != nil {
 		return nil, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
 	if st.Settings.Backend == port.SecretsKeychain {
 		return []port.SecretVault{st.Keychain, st.File}, nil
 	}
+
 	return []port.SecretVault{st.File, st.Keychain}, nil
 }
 
@@ -274,11 +315,14 @@ func (p *Profiles) RemoveDir(name string) (port.RemovedDir, error) {
 	if err := p.begin("RemoveDir", name); err != nil {
 		return port.RemovedDir{}, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
 	dir := port.RemovedDir{Path: "/config/" + name, Existed: st.Dir, Kept: st.Dir && st.KeptDir}
 	st.Dir = dir.Kept
+
 	return dir, nil
 }
 
@@ -287,11 +331,14 @@ func (p *Profiles) RemoveTable(name string) (bool, error) {
 	if err := p.begin("RemoveTable", name); err != nil {
 		return false, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
 	had := st.Table
 	st.Table = false
+
 	return had, nil
 }
 
@@ -300,13 +347,17 @@ func (p *Profiles) Status(name string) (port.ProfileCache, error) {
 	if err := p.begin("Status", name); err != nil {
 		return port.ProfileCache{}, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
+
 	budget := st.Budget
 	if budget == (Budget{}) {
 		budget = Budget{Bytes: CacheBudget, Source: port.BudgetFromDefault}
 	}
+
 	return port.ProfileCache{Profile: name, Dir: "/cache/" + name, Bytes: st.CacheBytes, Budget: budget.Bytes, BudgetSource: budget.Source}, nil
 }
 
@@ -315,11 +366,14 @@ func (p *Profiles) Remove(name string) (port.RemovedDir, error) {
 	if err := p.begin("RemoveCache", name); err != nil {
 		return port.RemovedDir{}, err
 	}
+
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
 	st := p.state(name)
 	dir := port.RemovedDir{Path: "/cache/" + name, Existed: st.Cache, Kept: st.Cache && st.KeptCache}
 	st.Cache, st.CacheBytes = dir.Kept, 0
+
 	return dir, nil
 }
 
@@ -332,8 +386,10 @@ func (p *Profiles) cacheNames() []string {
 // cache.
 func (p *Profiles) Caches() port.ProfileCaches { return profileCaches{p} }
 
+// profileCaches is the cache registry view of the profiles.
 type profileCaches struct{ *Profiles }
 
+// Names returns the names of the profiles that have a cache.
 func (c profileCaches) Names() []string { return c.cacheNames() }
 
 // Open implements port.ProfileRegistries: the profile's [Cloud], whose
@@ -343,18 +399,23 @@ func (p *Profiles) Open(name string) (port.Registry, func() error, error) {
 	if err := p.begin("Open", name); err != nil {
 		return nil, nil, err
 	}
+
 	c := p.Cloud(name)
 	p.mu.Lock()
 	st := p.state(name)
 	p.mu.Unlock()
+
 	inUse := st.File
 	if st.Settings.Backend == port.SecretsKeychain {
 		inUse = st.Keychain
 	}
+
 	return registry{Cloud: c, vault: inUse}, func() error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+
 		p.Closed++
+
 		return nil
 	}, nil
 }
@@ -365,28 +426,36 @@ type registry struct {
 	vault *Vault
 }
 
+// Register records the registration of the profile with code.
 func (r registry) Register(ctx context.Context, code string) error {
 	if err := r.Cloud.Register(ctx, code); err != nil {
 		return err
 	}
+
 	return r.vault.Put(ctx, port.DeviceToken, "device-token")
 }
 
+// IsRegistered reports whether the profile is registered.
 func (r registry) IsRegistered(ctx context.Context) (bool, error) {
 	if _, err := r.Cloud.IsRegistered(ctx); err != nil {
 		return false, err
 	}
+
 	_, ok, err := r.vault.Get(ctx, port.DeviceToken)
+
 	return ok, err
 }
 
+// Forget removes the registration of the profile.
 func (r registry) Forget(ctx context.Context) error {
 	if err := r.Cloud.Forget(ctx); err != nil {
 		return err
 	}
+
 	var errs []error
 	for _, name := range r.vault.Names() {
 		errs = append(errs, r.vault.Delete(ctx, name))
 	}
+
 	return errors.Join(errs...)
 }

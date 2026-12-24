@@ -32,8 +32,10 @@ type backupView struct {
 // backupArgs are a directory and, at most, one path.
 const backupArgs = 2
 
+// newBackup builds the backup command, which saves the library to an archive.
 func newBackup(env *cliutil.Env) *cobra.Command {
 	var opts port.BackupOptions
+
 	cmd := &cobra.Command{
 		Use:     "backup <dir> [path]",
 		GroupID: cliutil.GroupRead,
@@ -78,21 +80,27 @@ func newBackup(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			query := "/"
 			if len(args) == backupArgs {
 				query = args[1]
 			}
+
 			opts.Profile = cliutil.ProfileName(cmd)
 			progress, done := cliutil.Transfer(env.ProgressStreams(cmd), "backing up")
 			opts.Progress = progress
 			r, err := f.Backup(cmd.Context(), args[0], query, opts)
+
 			done()
+
 			if err != nil {
 				return cliutil.PagesErr("backup", err)
 			}
+
 			if r.Outside > 0 {
 				cliutil.Notef(cmd.ErrOrStderr(), "%d archives of documents outside %s were moved to removed/; they are never deleted", r.Outside, query)
 			}
+
 			return env.Emit(cmd, output.Fields(backupView(r),
 				output.Field{Key: "dir", Value: output.Path(r.Dir)},
 				output.Field{Key: "documents", Value: output.Count(r.Documents)},
@@ -107,8 +115,9 @@ func newBackup(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Prune, "prune", false, "delete the archives of documents deleted or trashed instead of moving them to removed/")
 	cmd.Flags().BoolVar(&opts.Force, "force", false, "back up into a directory holding another profile's backup")
 	cmd.Flags().BoolVar(&opts.Rescope, "rescope", false, "back up into a directory holding another path's backup, moving what is outside to removed/")
-	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, "documents at a time (0: the default)")
+	cmd.Flags().IntVarP(&opts.Jobs, "jobs", "j", 0, fmt.Sprintf("documents at a time (0: the default, %d)", port.DefaultJobs))
 	cmd.AddCommand(newBackupRestore(env))
+
 	return cmd
 }
 
@@ -131,8 +140,10 @@ type restoredView struct {
 	File   string `json:"file"`
 }
 
+// newBackupRestore builds the backup restore command.
 func newBackupRestore(env *cliutil.Env) *cobra.Command {
 	var opts port.RestoreOptions
+
 	cmd := &cobra.Command{
 		Use:   "restore <dir>",
 		Short: "Put the documents of a backup back into the library",
@@ -165,24 +176,31 @@ func newBackupRestore(env *cliutil.Env) *cobra.Command {
 			opts.IDs = cliutil.SplitPages(opts.IDs)
 			dryRun := opts.DryRun
 			opts.DryRun = true
+
 			plan, err := w.RestoreBackup(cmd.Context(), args[0], opts)
 			if err != nil {
 				return cliutil.PagesErr("backup restore", err)
 			}
+
 			if dryRun {
 				return printRestore(cmd, env, plan, true)
 			}
+
 			if err = cliutil.Confirm(cmd, env, restoreQuestion(plan, opts.To)); err != nil {
 				return err
 			}
+
 			opts.DryRun = false
 			progress, finish := cliutil.Transfer(env.ProgressStreams(cmd), "restoring")
 			opts.Progress = progress
 			done, err := w.RestoreBackup(cmd.Context(), args[0], opts)
+
 			finish()
+
 			if err != nil {
 				return cliutil.PagesErr("backup restore", err)
 			}
+
 			return printRestore(cmd, env, done, false)
 		},
 	}
@@ -190,6 +208,7 @@ func newBackupRestore(env *cliutil.Env) *cobra.Command {
 	cmd.Flags().StringArrayVar(&opts.IDs, "id", nil, "restore only this document: an id or a unique prefix (repeat or comma-separate)")
 	cmd.Flags().BoolVar(&opts.DryRun, "dry-run", false, "show what would be restored; upload nothing")
 	cliutil.CompleteFlags(cmd, map[string]cobra.CompletionFunc{"to": cliutil.CompleteRemote(env, true)})
+
 	return cmd
 }
 
@@ -197,14 +216,19 @@ func newBackupRestore(env *cliutil.Env) *cobra.Command {
 func restoreQuestion(r port.RestoreReport, to string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Restore %s from the backup of profile %q", count(len(r.Documents), "document"), r.Profile)
+
 	if stamp := cliutil.Stamp(r.Created); stamp != "" {
 		fmt.Fprintf(&b, " taken %s", stamp)
 	}
+
 	fmt.Fprintf(&b, " into %s", path.Join("/", to))
+
 	if len(r.Folders) > 0 {
 		fmt.Fprintf(&b, ", creating %s", count(len(r.Folders), "folder"))
 	}
+
 	b.WriteString("?")
+
 	return b.String()
 }
 
@@ -213,6 +237,7 @@ func count(n int, thing string) string {
 	if n == 1 {
 		return "1 " + thing
 	}
+
 	return fmt.Sprintf("%d %ss", n, thing)
 }
 
@@ -223,6 +248,7 @@ func printRestore(cmd *cobra.Command, env *cliutil.Env, r port.RestoreReport, dr
 	if dryRun {
 		created, restored = "would create", "would restore"
 	}
+
 	v := restoreView{
 		Profile: r.Profile, Created: cliutil.Stamp(r.Created), DryRun: dryRun,
 		Folders: append([]string{}, r.Folders...), Documents: make([]restoredView, 0, len(r.Documents)),
@@ -236,6 +262,7 @@ func printRestore(cmd *cobra.Command, env *cliutil.Env, r port.RestoreReport, dr
 		{Title: "folder", Role: output.RolePath},
 		{Title: "file", Role: output.RolePath, Detail: true},
 	}}
+
 	for _, p := range r.Folders {
 		folder := domain.Item{Name: path.Base(p), Kind: domain.KindFolder}
 		t.Rows = append(t.Rows, []output.Cell{
@@ -243,16 +270,19 @@ func printRestore(cmd *cobra.Command, env *cliutil.Env, r port.RestoreReport, dr
 			output.ID(""), output.ID(""), output.Path(path.Dir(p)), output.Path(""),
 		})
 	}
+
 	for _, d := range r.Documents {
 		rv := restoredView{Item: cliutil.View(nil, d.Item), Folder: d.Folder, File: d.File}
 		if d.From != d.Item.ID {
 			rv.From = string(d.From)
 		}
+
 		v.Documents = append(v.Documents, rv)
 		t.Rows = append(t.Rows, []output.Cell{
 			output.Text(restored), cliutil.NameCell(d.Item, false), output.Text(string(d.Item.Kind)),
 			output.ID(string(d.Item.ID)), output.ID(rv.From), output.Path(d.Folder), output.Path(d.File),
 		})
 	}
+
 	return env.Emit(cmd, output.Result{JSON: v, Doc: output.Doc{t}})
 }

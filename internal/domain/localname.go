@@ -33,6 +33,7 @@ func SafeName(name string) string {
 	case "", ".", "..":
 		return unnamed
 	}
+
 	return out
 }
 
@@ -51,5 +52,6 @@ func TrimOriginalExt(name string) string {
 			return name[:cut]
 		}
 	}
+
 	return name
 }

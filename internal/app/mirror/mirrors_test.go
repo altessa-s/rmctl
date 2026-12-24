@@ -29,30 +29,41 @@ type mirrorConfig struct {
 	removed bool
 }
 
+// Mirrors returns a copy of the configured specs and the configured failure.
 func (c *mirrorConfig) Mirrors() ([]port.MirrorSpec, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	return slices.Clone(c.specs), c.fail
 }
 
+// AddMirror appends the spec to the in-memory list.
 func (c *mirrorConfig) AddMirror(spec port.MirrorSpec) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.specs = append(c.specs, spec)
+
 	return nil
 }
 
+// RemoveMirror deletes every spec with the given name and reports whether one was there, unless the
+// removed flag forces false.
 func (c *mirrorConfig) RemoveMirror(name string) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	n := len(c.specs)
 	c.specs = slices.DeleteFunc(c.specs, func(s port.MirrorSpec) bool { return s.Name == name })
+
 	return len(c.specs) < n && !c.removed, nil
 }
 
+// set replaces the configured specs.
 func (c *mirrorConfig) set(specs ...port.MirrorSpec) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
 	c.specs = specs
 }
 
@@ -66,22 +77,34 @@ type engine struct {
 	stopped chan string
 }
 
+// Pass records "profile:name" for the spec it is asked to run and returns the failure configured
+// for that mirror, if any.
 func (e *engine) Pass(_ context.Context, spec port.MirrorSpec, _ port.MirrorRunOptions) (port.MirrorPass, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
 	e.passes = append(e.passes, e.profile+":"+spec.Name)
 	err := e.fail[spec.Name]
+
 	return port.MirrorPass{Mirror: spec.Name, Err: err}, err
 }
 
+// Watch fails at once for a mirror with a configured failure, otherwise reports one pass, announces
+// the mirror on the watched channel, blocks until the context ends and then announces it on the
+// stopped channel.
 func (e *engine) Watch(ctx context.Context, spec port.MirrorSpec, _ port.MirrorRunOptions, on func(port.MirrorPass)) error {
 	if err := e.fail[spec.Name]; err != nil {
 		return err
 	}
+
 	on(port.MirrorPass{Mirror: spec.Name})
+
 	e.watched <- spec.Name + "@" + spec.Folder
+
 	<-ctx.Done()
+
 	e.stopped <- spec.Name
+
 	return nil
 }
 
@@ -97,26 +120,35 @@ type engines struct {
 	stopped   chan string
 }
 
+// newEngines returns an engine factory with empty state and buffered watched and stopped channels.
 func newEngines() *engines {
 	return &engines{open: map[string]*engine{}, watched: make(chan string, 16), stopped: make(chan string, 16)}
 }
 
+// Open fails for the profile "bad" and for the next failOpens calls, and otherwise returns a
+// recording engine for the profile with a close function.
 func (e *engines) Open(profile string) (port.MirrorEngine, func() error, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
 	if profile == "bad" {
 		return nil, nil, errBoom
 	}
+
 	if e.failOpens > 0 {
 		e.failOpens--
 		return nil, nil, errBoom
 	}
+
 	eng := &engine{profile: profile, fail: e.fail, watched: e.watched, stopped: e.stopped}
 	e.open[profile] = eng
+
 	return eng, func() error {
 		e.mu.Lock()
 		defer e.mu.Unlock()
+
 		e.released++
+
 		return nil
 	}, nil
 }
@@ -130,23 +162,32 @@ type service struct {
 	timer   *porttest.Timer
 }
 
+// newService builds a mirror service over an in-memory configuration, engine factory and file
+// system holding the directories /a/sub, /b and /c.
 func newService(t *testing.T) service {
 	t.Helper()
+
 	files := porttest.NewMemFiles()
 	for _, d := range []string{"/a/sub", "/b", "/c"} {
 		if err := files.MkdirAll(d); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	cfg, eng, timer := &mirrorConfig{}, newEngines(), porttest.NewTimer(now)
+
 	return service{
 		s: mirror.NewService(cfg, eng, files, porttest.NewMirrorDisk(files), timer), config: cfg, engines: eng, files: files, timer: timer,
 	}
 }
 
+// TestNewServicePanicsOnNil pins that NewService panics naming the missing dependency for each nil
+// argument.
 func TestNewServicePanicsOnNil(t *testing.T) {
 	t.Parallel()
+
 	files := porttest.NewMemFiles()
+
 	cases := map[string]func(){
 		"MirrorConfig": func() {
 			mirror.NewService(nil, newEngines(), files, porttest.NewMirrorDisk(files), porttest.NewTimer(now))
@@ -165,11 +206,13 @@ func TestNewServicePanicsOnNil(t *testing.T) {
 	for name, build := range cases {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
 			defer func() {
 				if r := recover(); r == nil || !strings.Contains(r.(string), strings.Fields(name)[0]) {
 					t.Fatalf("%v", r)
 				}
 			}()
+
 			build()
 		})
 	}
@@ -180,10 +223,12 @@ func TestAdd(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 	ctx := t.Context()
+
 	added, err := s.s.Add(ctx, port.MirrorSpec{Name: "a", Dir: "/a/", Folder: "/A/"})
 	if err != nil || added.Dir != "/a" || added.Folder != "/A" {
 		t.Fatalf("%+v %v", added, err)
 	}
+
 	for name, c := range map[string]struct {
 		spec port.MirrorSpec
 		want error
@@ -202,9 +247,11 @@ func TestAdd(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
+
 	if _, err := s.s.Add(ctx, port.MirrorSpec{Name: "b", Dir: "/b", Folder: "/A", Profile: "work"}); err != nil {
 		t.Fatalf("another profile's folder: %v", err)
 	}
+
 	s.config.fail = errBoom
 	if _, err := s.s.Add(ctx, port.MirrorSpec{Name: "c", Dir: "/c", Folder: "/C"}); !errors.Is(err, errBoom) {
 		t.Fatal(err)
@@ -224,26 +271,34 @@ func TestList(t *testing.T) {
 	listed := mirror.NewService(&mirrorConfig{specs: []port.MirrorSpec{
 		f.spec, {Name: "gone", Dir: "/gone", Folder: "/G"},
 	}}, newEngines(), f.files, f.disk, porttest.NewTimer(now))
+
 	states, err := listed.List(t.Context())
 	if err != nil || len(states) != 2 {
 		t.Fatalf("%+v %v", states, err)
 	}
+
 	st := states[0]
 	if st.Tracked != 2 || st.LocalChanges != 2 || st.LastPass.IsZero() || st.Err != nil {
 		t.Fatalf("%+v", st)
 	}
+
 	if !errors.Is(states[1].Err, domain.ErrNotFound) {
 		t.Fatalf("%+v", states[1])
 	}
+
 	f.files.Write(filepath.Join(dir, domain.MirrorJournalName), []byte("{"))
+
 	if states, _ = listed.List(t.Context()); !errors.Is(states[0].Err, mirror.ErrJournal) {
 		t.Fatalf("%+v", states[0])
 	}
+
 	f.files.Write(filepath.Join(dir, domain.MirrorJournalName), []byte(`{"v": 1}`))
+
 	f.disk.Fail["Scan"] = errBoom
 	if states, _ = listed.List(t.Context()); !errors.Is(states[0].Err, errBoom) {
 		t.Fatalf("%+v", states[0])
 	}
+
 	s.config.fail = errBoom
 	if _, err = s.s.List(t.Context()); !errors.Is(err, errBoom) {
 		t.Fatal(err)
@@ -255,18 +310,23 @@ func TestRemove(t *testing.T) {
 	t.Parallel()
 	s := newService(t)
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A"})
+
 	spec, err := s.s.Remove(t.Context(), "a")
 	if err != nil || spec.Dir != "/a" {
 		t.Fatalf("%+v %v", spec, err)
 	}
+
 	if _, err = s.s.Remove(t.Context(), "a"); !errors.Is(err, port.ErrNoMirror) {
 		t.Fatal(err)
 	}
+
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A"})
+
 	s.config.removed = true
 	if _, err = s.s.Remove(t.Context(), "a"); !errors.Is(err, port.ErrNoMirror) {
 		t.Fatal(err)
 	}
+
 	s.config.fail = errBoom
 	if _, err = s.s.Remove(t.Context(), "a"); !errors.Is(err, errBoom) {
 		t.Fatal(err)
@@ -284,36 +344,47 @@ func TestRun(t *testing.T) {
 		port.MirrorSpec{Name: "c", Dir: "/c", Folder: "/C", Profile: "bad"},
 	)
 	s.engines.fail = map[string]error{"a": errBoom}
+
 	var reported []string
+
 	err := s.s.Run(t.Context(), port.MirrorSelection{All: true}, port.MirrorRunOptions{}, func(p port.MirrorPass) { reported = append(reported, p.Mirror) })
 	if !errors.Is(err, errBoom) || !strings.Contains(err.Error(), "a: boom") || !strings.Contains(err.Error(), "c: profile bad: boom") {
 		t.Fatal(err)
 	}
+
 	if strings.Join(reported, " ") != "a b c" || s.engines.released != 2 {
 		t.Fatalf("%v %d", reported, s.engines.released)
 	}
+
 	if got := s.engines.open[""].passes; len(got) != 1 || got[0] != ":a" {
 		t.Fatal(got)
 	}
+
 	if err = s.s.Run(t.Context(), port.MirrorSelection{Names: []string{"b"}}, port.MirrorRunOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
+
 	if err = s.s.Run(t.Context(), port.MirrorSelection{Names: []string{"z"}}, port.MirrorRunOptions{}, nil); !errors.Is(err, port.ErrNoMirror) {
 		t.Fatal(err)
 	}
+
 	adHoc := port.MirrorSpec{Dir: "relative", Folder: "/X"}
 	if err = s.s.Run(t.Context(), port.MirrorSelection{AdHoc: &adHoc}, port.MirrorRunOptions{}, nil); !errors.Is(err, port.ErrMirrorSpec) {
 		t.Fatal(err)
 	}
+
 	adHoc.Dir = "/a"
 	if err = s.s.Run(t.Context(), port.MirrorSelection{AdHoc: &adHoc}, port.MirrorRunOptions{}, nil); err != nil {
 		t.Fatal(err)
 	}
+
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
+
 	if err = s.s.Run(ctx, port.MirrorSelection{All: true}, port.MirrorRunOptions{}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+
 	s.config.fail = errBoom
 	if err = s.s.Run(t.Context(), port.MirrorSelection{All: true}, port.MirrorRunOptions{}, nil); !errors.Is(err, errBoom) {
 		t.Fatal(err)
@@ -327,9 +398,12 @@ func TestRunWatchesEveryMirror(t *testing.T) {
 	s := newService(t)
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A"}, port.MirrorSpec{Name: "b", Dir: "/b", Folder: "/B"},
 		port.MirrorSpec{Name: "bad", Dir: "/c", Folder: "/C", Profile: "bad"})
+
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
+
 	failed := make(chan string, 16)
+
 	done := make(chan error, 1)
 	go func() {
 		done <- s.s.Run(ctx, port.MirrorSelection{All: true}, port.MirrorRunOptions{Watch: true}, func(p port.MirrorPass) {
@@ -338,28 +412,36 @@ func TestRunWatchesEveryMirror(t *testing.T) {
 			}
 		})
 	}()
+
 	if got := recv(t, failed); got != "bad" {
 		t.Fatal(got)
 	}
+
 	got := []string{recv(t, s.engines.watched), recv(t, s.engines.watched)}
 	slices.Sort(got)
+
 	if strings.Join(got, " ") != "a@/A b@/B" {
 		t.Fatal(got)
 	}
 	// b changes its folder, a goes, c comes; bad, which waits to try its
 	// engine again, goes too.
 	s.config.set(port.MirrorSpec{Name: "b", Dir: "/b", Folder: "/B2"}, port.MirrorSpec{Name: "c", Dir: "/c", Folder: "/C"})
+
 	if !s.timer.WaitSleepers(ctx, 2) {
 		t.Fatal("no sleeper")
 	}
+
 	s.timer.Wake()
 	stopped := []string{recv(t, s.engines.stopped), recv(t, s.engines.stopped)}
 	slices.Sort(stopped)
+
 	if strings.Join(stopped, " ") != "a b" {
 		t.Fatal(stopped)
 	}
+
 	got = []string{recv(t, s.engines.watched), recv(t, s.engines.watched)}
 	slices.Sort(got)
+
 	if strings.Join(got, " ") != "b@/B2 c@/C" {
 		t.Fatal(got)
 	}
@@ -368,15 +450,20 @@ func TestRunWatchesEveryMirror(t *testing.T) {
 	if !s.timer.WaitSleepers(ctx, 1) {
 		t.Fatal("no sleeper")
 	}
+
 	s.timer.Wake()
+
 	got1 := recv(t, failed)
 	for got1 == "bad" {
 		got1 = recv(t, failed)
 	}
+
 	if got1 != "config.toml" {
 		t.Fatal(got1)
 	}
+
 	cancel()
+
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
@@ -389,20 +476,26 @@ func TestRunWatchesNamedMirrors(t *testing.T) {
 	s.config.set(port.MirrorSpec{Name: "a", Dir: "/a", Folder: "/A"})
 	s.engines.fail = map[string]error{}
 	ctx, cancel := context.WithCancel(t.Context())
+
 	done := make(chan error, 1)
 	go func() {
 		done <- s.s.Run(ctx, port.MirrorSelection{Names: []string{"a"}}, port.MirrorRunOptions{Watch: true}, nil)
 	}()
+
 	recv(t, s.engines.watched)
 	cancel()
+
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
+
 	recv(t, s.engines.stopped)
 }
 
+// recv returns the next string from ch and fails the test if none arrives within ten seconds.
 func recv(t *testing.T, ch chan string) string {
 	t.Helper()
+
 	select {
 	case s := <-ch:
 		return s
@@ -421,54 +514,72 @@ type autostart struct {
 	openErr error
 }
 
+// Install stores the spec it was given and reports an installed service, returning the configured
+// failure.
 func (a *autostart) Install(_ context.Context, spec port.ServiceSpec) (port.ServiceInfo, error) {
 	a.spec = spec
 	return port.ServiceInfo{Installed: true}, a.fail
 }
 
+// Uninstall reports an empty service state and returns the configured failure.
 func (a *autostart) Uninstall(context.Context) (port.ServiceInfo, error) {
 	return port.ServiceInfo{}, a.fail
 }
+
+// Status reports a running service and returns the configured failure.
 func (a *autostart) Status(context.Context) (port.ServiceInfo, error) {
 	return port.ServiceInfo{Running: true}, a.fail
 }
 
+// OpenLog returns no writer and the configured open error.
 func (a *autostart) OpenLog() (io.WriteCloser, error) { return nil, a.openErr }
 
+// ReadLog returns the last lines of the in-memory log with the log length as offset and the
+// configured failure.
 func (a *autostart) ReadLog(lines int) ([]string, int64, error) {
 	return a.log[max(len(a.log)-lines, 0):], int64(len(a.log)), a.fail
 }
 
+// ReadLogFrom returns the log from the offset after appending one new line on the first call, and
+// nothing on later calls.
 func (a *autostart) ReadLogFrom(offset int64) ([]string, int64, error) {
 	a.reads++
 	if a.reads > 1 {
 		return nil, offset, a.fail
 	}
+
 	a.log = append(a.log, "new")
+
 	return a.log[offset:], int64(len(a.log)), nil
 }
 
 // The service runs this rmctl as the service, with the environment kept.
 func TestAutostart(t *testing.T) {
 	t.Parallel()
+
 	a := &autostart{log: []string{"one", "two", "three"}}
 	timer := porttest.NewTimer(now)
 	s := mirror.NewAutostart(a, "/bin/rmctl", map[string]string{"RMCTL_CONFIG_DIR": "/c"}, timer)
+
 	info, err := s.Install(t.Context())
 	if err != nil || !info.Installed || a.spec.Program != "/bin/rmctl" || strings.Join(a.spec.Args, " ") != "mirror run --service" ||
 		a.spec.Env["RMCTL_CONFIG_DIR"] != "/c" {
 		t.Fatalf("%+v %+v %v", info, a.spec, err)
 	}
+
 	if info, err = s.Status(t.Context()); err != nil || !info.Running {
 		t.Fatal(info, err)
 	}
+
 	if _, err = s.Uninstall(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+
 	a.openErr = errBoom
 	if _, err = s.OpenLog(); !errors.Is(err, errBoom) {
 		t.Fatal(err)
 	}
+
 	var lines []string
 	if err = s.Log(t.Context(), 2, false, func(l string) { lines = append(lines, l) }); err != nil || strings.Join(lines, " ") != "two three" {
 		t.Fatal(lines, err)
@@ -476,20 +587,28 @@ func TestAutostart(t *testing.T) {
 	// Following: the lines added come, until the log fails.
 	lines = nil
 	a.fail = nil
+
 	done := make(chan error, 1)
 	go func() { done <- s.Log(t.Context(), 1, true, func(l string) { lines = append(lines, l) }) }()
+
 	if !timer.WaitSleepers(t.Context(), 1) {
 		t.Fatal("no sleeper")
 	}
+
 	a.fail = errBoom
+
 	timer.Wake()
+
 	if !timer.WaitSleepers(t.Context(), 1) {
 		t.Fatal("no sleeper")
 	}
+
 	timer.Wake()
+
 	if err = <-done; !errors.Is(err, errBoom) || strings.Join(lines, " ") != "three new" {
 		t.Fatal(lines, err)
 	}
+
 	a.fail = errBoom
 	if err = s.Log(t.Context(), 1, false, nil); !errors.Is(err, errBoom) {
 		t.Fatal(err)

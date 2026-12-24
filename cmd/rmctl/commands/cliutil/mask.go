@@ -37,15 +37,18 @@ func MaskName(s string) string {
 	if s == "" {
 		return ""
 	}
+
 	if dot := strings.LastIndexByte(s, '.'); dot > 0 {
 		ext := s[dot+1:]
 		if len(ext) >= 1 && len(ext) <= maxExtension && isAlnumASCII(ext) {
 			return fmt.Sprintf("<name:%d>.%s", utf8.RuneCountInString(s[:dot]), ext)
 		}
 	}
+
 	return fmt.Sprintf("<name:%d>", utf8.RuneCountInString(s))
 }
 
+// isAlnumASCII reports whether s holds only ASCII letters and digits.
 func isAlnumASCII(s string) bool {
 	for i := range len(s) {
 		c := s[i]
@@ -53,6 +56,7 @@ func isAlnumASCII(s string) bool {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -67,25 +71,33 @@ func MaskJSON(data []byte) []byte {
 		if dec.PeekKind() != '0' {
 			return errors.ErrUnsupported
 		}
+
 		raw, err := dec.ReadValue()
 		if err != nil {
 			return err
 		}
+
 		*out = raw.Clone()
+
 		return nil
 	}))
 	if err := json.Unmarshal(data, &v, keepNumbers); err != nil {
 		return data
 	}
+
 	masked := mask(v, false)
+
 	var out bytes.Buffer
 	if err := json.MarshalWrite(&out, masked, jsontext.WithIndent("  "), json.Deterministic(true)); err != nil {
 		return data
 	}
+
 	out.WriteByte('\n')
+
 	return out.Bytes()
 }
 
+// mask returns v with its secret values hidden. under is true below a field that holds secrets.
 func mask(v any, under bool) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -93,17 +105,20 @@ func mask(v any, under bool) any {
 		for k, child := range t {
 			out[k] = mask(child, under || isMaskedKey(k))
 		}
+
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, child := range t {
 			out[i] = mask(child, under)
 		}
+
 		return out
 	case string:
 		if under {
 			return MaskName(t)
 		}
+
 		return t
 	default:
 		return v

@@ -68,6 +68,7 @@ func NewPDFContentWithCover(pages []string, size int64, tags []Tag, cover int) [
 	for i := range redirect {
 		redirect[i] = i
 	}
+
 	return newContent("pdf", pages, len(pages), redirect, size, tags, cover)
 }
 
@@ -82,10 +83,12 @@ func NewEPUBContentWithCover(size int64, tags []Tag, cover int) []byte {
 	return newContent("epub", []string{}, -1, []int{}, size, tags, cover)
 }
 
+// newContent builds a content file from the parts a document is made of.
 func newContent(fileType string, pages []string, original int, redirect []int, size int64, tags []Tag, cover int) []byte {
 	if tags == nil {
 		tags = []Tag{}
 	}
+
 	c := content{
 		CoverPageNumber:    cover,
 		DocumentMetadata:   map[string]any{},
@@ -105,10 +108,12 @@ func newContent(fileType string, pages []string, original int, redirect []int, s
 		TextScale:          1,
 		ZoomMode:           "bestFit",
 	}
+
 	out, err := json.Marshal(c, json.Deterministic(true))
 	if err != nil {
 		panic("domain: content does not encode: " + err.Error())
 	}
+
 	return out
 }
 
@@ -123,15 +128,19 @@ func ContentTags(data []byte) []string {
 	if json.Unmarshal(data, &c, json.RejectUnknownMembers(false)) != nil {
 		return nil
 	}
+
 	var names []string
+
 	seen := map[string]bool{}
 	for _, t := range c.Tags {
 		if t.Name == "" || seen[t.Name] {
 			continue
 		}
+
 		seen[t.Name] = true
 		names = append(names, t.Name)
 	}
+
 	return names
 }
 
@@ -145,15 +154,19 @@ func ContentTagList(data []byte) []Tag {
 	if json.Unmarshal(data, &c) != nil {
 		return nil
 	}
+
 	var tags []Tag
+
 	seen := map[string]bool{}
 	for _, t := range c.Tags {
 		if t.Name == "" || seen[t.Name] {
 			continue
 		}
+
 		seen[t.Name] = true
 		tags = append(tags, t)
 	}
+
 	return tags
 }
 
@@ -161,6 +174,7 @@ func ContentTagList(data []byte) []Tag {
 // it lacks, stamped stamp.
 func MergeTags(kept []Tag, names []string, stamp int64) []Tag {
 	out := make([]Tag, 0, len(kept)+len(names))
+
 	seen := map[string]bool{}
 	for _, t := range kept {
 		if t.Name != "" && !seen[t.Name] {
@@ -168,12 +182,14 @@ func MergeTags(kept []Tag, names []string, stamp int64) []Tag {
 			out = append(out, t)
 		}
 	}
+
 	for _, n := range names {
 		if n != "" && !seen[n] {
 			seen[n] = true
 			out = append(out, Tag{Name: n, Timestamp: stamp})
 		}
 	}
+
 	return out
 }
 
@@ -220,6 +236,7 @@ func ReplacedContent(old, fresh []byte) []byte {
 	if json.Unmarshal(old, &prev) != nil || json.Unmarshal(fresh, &next) != nil || prev == nil || next == nil {
 		return fresh
 	}
+
 	sameKind := string(prev["fileType"]) == string(next["fileType"])
 	for key, value := range prev {
 		_, known := next[key]
@@ -233,10 +250,12 @@ func ReplacedContent(old, fresh []byte) []byte {
 			next[key] = value
 		}
 	}
+
 	out, err := json.Marshal(next, json.Deterministic(true))
 	if err != nil {
 		return fresh
 	}
+
 	return out
 }
 
@@ -248,14 +267,18 @@ func ContentWithTags(content []byte, tags []Tag) ([]byte, error) {
 	if err := json.Unmarshal(content, &top); err != nil || top == nil {
 		return nil, MalformedFile("content", "not an object")
 	}
+
 	if tags == nil {
 		tags = []Tag{}
 	}
+
 	data, err := json.Marshal(tags)
 	if err != nil {
 		return nil, err
 	}
+
 	top["tags"] = data
+
 	return json.Marshal(top, json.Deterministic(true))
 }
 
@@ -267,6 +290,7 @@ func WithoutTags(tags []Tag, drop []string) []Tag {
 			out = append(out, t)
 		}
 	}
+
 	return out
 }
 
@@ -276,5 +300,6 @@ func TagNames(tags []Tag) []string {
 	for i, t := range tags {
 		out[i] = t.Name
 	}
+
 	return out
 }

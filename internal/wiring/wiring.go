@@ -157,20 +157,25 @@ func Build(opts Options) (Services, error) {
 	if opts.Logger == nil {
 		return Services{}, ErrNoLogger
 	}
+
 	read := opts.ReadConfig
 	if read == nil {
 		read = config.ReadFile
 	}
+
 	cfg, err := config.LoadFrom(opts.Env, opts.Profile, opts.Dirs, read)
 	if err != nil {
 		return Services{}, err
 	}
+
 	tokens := secretsOf(cfg, opts.Keychain)
 	fileVault, keyVault := tokens.vaults()
+
 	current := fileVault
 	if cfg.Secrets == config.BackendKeychain {
 		current = keyVault
 	}
+
 	client, err := newClient(tokens.inUse(cfg), cfg, opts)
 	if err != nil {
 		return Services{}, err
@@ -179,17 +184,21 @@ func Build(opts Options) (Services, error) {
 	remote := cloud.New(client)
 	files := localfs.New()
 	clk := clock.Real()
+
 	st, err := stores(remote, cfg, opts, clk)
 	if err != nil {
 		return Services{}, err
 	}
+
 	libOpts := []library.Option{library.WithLogger(opts.Logger)}
 	if !st.offline {
 		libOpts = append(libOpts, library.WithLoadObserver(opts.Loads))
 	}
+
 	if st.blobCache != nil {
 		libOpts = append(libOpts, library.WithCache(st.blobCache), library.WithListings(indexcache.NewListings(st.profile, opts.Logger)))
 	}
+
 	lib := library.New(st.roots, st.docs, st.blobs, libOpts...)
 	rm := rmpages.New(opts.Logger)
 	docs := rmdocs.New()
@@ -243,17 +252,21 @@ func Completion(opts Options) (port.Completion, error) {
 	if read == nil {
 		read = config.ReadFile
 	}
+
 	cfg, err := config.LoadFrom(opts.Env, opts.Profile, opts.Dirs, read)
 	if err != nil {
 		return nil, err
 	}
+
 	if opts.NoCache || opts.CacheBytes < 0 {
 		return indexcache.NewCompletion(nil), nil
 	}
+
 	store, err := blobcache.NewRoot(cfg.CacheDir, blobcache.Fixed(0), clock.Real(), opts.Logger).Peek(cfg.Profile)
 	if err != nil {
 		return nil, err
 	}
+
 	return indexcache.NewCompletion(store), nil
 }
 
@@ -294,6 +307,7 @@ func (b built) previews() port.Previews {
 	if b.blobCache == nil {
 		return localfs.TempPreviews{}
 	}
+
 	return b.profile
 }
 
@@ -302,45 +316,57 @@ func openerOf(opts Options) port.Opener {
 	if opts.Opener != nil {
 		return opts.Opener
 	}
+
 	return opener.New()
 }
 
 // refusal is a Syncer that cannot run in this configuration.
 type refusal struct{ err error }
 
+// Sync refuses to run.
 func (r refusal) Sync(context.Context, string, port.SyncOptions) (port.SyncReport, error) {
 	return port.SyncReport{}, r.err
 }
 
+// stores builds the stores of the profile and the cloud they stand on.
 func stores(remote *cloud.Cloud, cfg config.Config, opts Options, clk port.Clock) (built, error) {
 	root := blobcache.NewRoot(cfg.CacheDir, limits(opts.CacheBytes, cfg.CacheBudgets), clk, opts.Logger)
+
 	profile, err := root.Profile(cfg.Profile)
 	if err != nil {
 		return built{}, err
 	}
+
 	offline := cfg.Offline
 	if opts.Offline != nil {
 		offline = *opts.Offline
 	}
+
 	caching := !opts.NoCache && opts.CacheBytes >= 0
 	if offline && !caching {
 		return built{}, ErrOfflineNoCache
 	}
+
 	b := built{roots: remote, docs: remote, blobs: remote, profile: profile, root: root, offline: offline}
+
 	b.admin = indexcache.NewAdmin(profiles{root}, indexcache.Settings{
 		Profile: cfg.Profile, TTL: cfg.CacheTTL, Offline: offline, Disabled: !caching,
 	}, opts.Logger)
 	if !caching {
 		return b, nil
 	}
+
 	root.RemoveLegacy()
+
 	mode := indexcache.Live
+
 	switch {
 	case offline:
 		mode = indexcache.Offline
 	case opts.ReadOnly && cfg.CacheTTL > 0:
 		mode = indexcache.Fresh
 	}
+
 	ic := indexcache.New(remote, profile, indexcache.Options{
 		Profile: cfg.Profile, Mode: mode, TTL: cfg.CacheTTL, Clock: clk, Log: opts.Logger,
 	})
@@ -348,23 +374,31 @@ func stores(remote *cloud.Cloud, cfg config.Config, opts Options, clk port.Clock
 	// Every read of a file goes through the cache first: what sync left
 	// there is never downloaded, and is all an offline run has.
 	if offline {
-		b.blobs = indexcache.NewBlobs(indexcache.OfflineBlobs{}, profile)
+		b.blobs = indexcache.NewBlobs(indexcache.OfflineBlobs{}, profile, opts.Logger)
 	} else {
-		b.blobs = indexcache.NewBlobs(remote, profile)
+		b.blobs = indexcache.NewBlobs(remote, profile, opts.Logger)
 	}
+
 	b.live = ic
 	if mode != indexcache.Live {
 		b.live = indexcache.New(remote, profile, indexcache.Options{Profile: cfg.Profile, Mode: indexcache.Live, Clock: clk, Log: opts.Logger})
 	}
+
 	b.syncs = indexcache.NewSyncs(profile, opts.Logger)
+
 	return b, nil
 }
 
 // profiles opens the caches of blobcache's root for the cache report.
 type profiles struct{ root *blobcache.Root }
 
-func (p profiles) Dir() string     { return p.root.Dir() }
+// Dir returns the directory that holds the profiles.
+func (p profiles) Dir() string { return p.root.Dir() }
+
+// Names returns the names of the profiles.
 func (p profiles) Names() []string { return p.root.Profiles() }
+
+// Open opens the store of profile.
 func (p profiles) Open(profile string) (indexcache.ProfileStore, error) {
 	return p.root.Profile(profile)
 }
@@ -376,10 +410,12 @@ func newClient(store rmcloud.SecretStore, cfg config.Config, opts Options) (*rmc
 		rmcloud.WithEndpoints(cfg.Endpoints),
 		rmcloud.WithLogger(opts.Logger),
 	}, opts.Client...)
+
 	client, err := rmcloud.New(store, clientOpts...)
 	if err != nil {
 		return nil, fmt.Errorf("start the transport: %w", err)
 	}
+
 	return client, nil
 }
 
@@ -389,6 +425,7 @@ func limits(n int64, budgets config.Budgets) blobcache.Limits {
 	if n != 0 {
 		return blobcache.Fixed(max(n, 0))
 	}
+
 	return func(profile string) blobcache.Limit {
 		b := budgets.Of(profile)
 		return blobcache.Limit{Bytes: b.Bytes, Source: b.Source}

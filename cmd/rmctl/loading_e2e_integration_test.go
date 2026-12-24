@@ -41,17 +41,21 @@ func TestE2E_LoadingLine(t *testing.T) {
 	}
 
 	e.streams = atATerminal
+
 	const erase = "\r\x1b[K"
+
 	for _, args := range [][]string{{"ls", "--no-cache"}, {"ls"}} {
 		code, out, errOut := e.rmctl(args...)
 		if code != 0 || out != piped {
 			t.Fatalf("%v: exit %d\n%q\nwant %q", args, code, out, piped)
 		}
+
 		if !strings.HasPrefix(errOut, erase+"reading the library  0/3 items") || !strings.HasSuffix(errOut, erase) ||
 			strings.Contains(errOut, "\n") {
 			t.Fatalf("%v: stderr %q", args, errOut)
 		}
 	}
+
 	code, out, errOut := e.rmctl("ls", "--no-cache", "--quiet")
 	if code != 0 || out != piped || errOut != "" {
 		t.Fatalf("quiet: exit %d, stdout %q, stderr %q", code, out, errOut)

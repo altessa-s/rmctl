@@ -62,6 +62,7 @@ func Key(dir, path string) string {
 	if err != nil {
 		return filepath.ToSlash(path)
 	}
+
 	return filepath.ToSlash(rel)
 }
 
@@ -72,19 +73,24 @@ func Read(files port.LocalFiles, dir, name string) map[string]Entry {
 	if size, isDir, exists, err := files.Stat(path); err != nil || !exists || isDir || size > maxRecord {
 		return map[string]Entry{}
 	}
+
 	r, err := files.Open(path)
 	if err != nil {
 		return map[string]Entry{}
 	}
+
 	defer func() { _ = r.Close() }()
+
 	data, err := coreio.ReadAllLimited(r, maxRecord)
 	if err != nil {
 		return map[string]Entry{}
 	}
+
 	var m record
 	if err = json.Unmarshal(data, &m); err != nil || m.Version != recordVersion || m.Documents == nil {
 		return map[string]Entry{}
 	}
+
 	return m.Documents
 }
 
@@ -104,13 +110,16 @@ func Write(ctx context.Context, files port.LocalFiles, dir, name string, docs ma
 func Pruned(docs map[string]Entry, dir string, plan []Planned, opts string) (map[string]Entry, bool) {
 	out := maps.Clone(docs)
 	dropped := false
+
 	for _, p := range plan {
 		key := Key(dir, p.Path)
 		if e, ok := out[key]; ok && !e.Matches(p.Document, opts) {
 			delete(out, key)
+
 			dropped = true
 		}
 	}
+
 	return out, dropped
 }
 

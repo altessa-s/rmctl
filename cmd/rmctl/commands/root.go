@@ -120,6 +120,7 @@ func newRoot(env *cliutil.Env) (*cobra.Command, *cliutil.Env) {
 	root.AddCommand(version.New(env))
 	root.SetHelpCommandGroupID(account.GroupID)
 	root.SetCompletionCommandGroupID(account.GroupID)
+
 	return root, env
 }
 
@@ -134,6 +135,8 @@ func Run(ctx context.Context, args []string, streams Streams, factory Factory) (
 			err = closeErr
 		}
 	}()
+
 	root.SetArgs(args)
+
 	return cliutil.Interrupted(ctx, root.ExecuteContext(ctx))
 }

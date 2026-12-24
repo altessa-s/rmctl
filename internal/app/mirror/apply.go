@@ -63,6 +63,7 @@ func (a action) verb() string {
 	if port.MirrorActionKind(a) == port.MirrorTrash {
 		return "moving the document to the trash"
 	}
+
 	return "moving the file into " + domain.MirrorRemovedDir
 }
 
@@ -76,6 +77,7 @@ func (r *run) apply(ctx context.Context, s step) bool {
 	case s.kind == stepUpdate && s.conflict:
 		a.Detail = "changed on both sides: the local PDF goes up, the annotations stay"
 	}
+
 	switch s.kind {
 	case stepSkip, stepDetach:
 		if s.kind == stepDetach && !r.opts.DryRun {
@@ -83,29 +85,36 @@ func (r *run) apply(ctx context.Context, s step) bool {
 			e.Detached = true
 			r.j.Items[s.id] = e
 		}
+
 		r.record(a)
+
 		return true
 	case stepRefresh, stepForget, stepPull:
 		// Kept in the journal only; a pull is reported by its drawing.
 		if !r.opts.DryRun {
 			r.bookkeep(s)
 		}
+
 		return true
 	default:
 	}
+
 	if s.kind == stepTrash && !r.opts.DryRun && r.exists(s.path) {
 		// An application that saves by deleting the file and writing it anew
 		// leaves it missing for a moment: the listing saw that moment.
 		r.record(port.MirrorAction{Kind: port.MirrorSkip, Path: s.path, Document: s.id, Detail: "back since the directory was listed: not deleted"})
 		return false
 	}
+
 	if !r.opts.DryRun {
 		a.Err = r.carry(ctx, s, &a)
 		if a.Err == nil && s.changesCloud() {
 			r.checkpoint(ctx)
 		}
 	}
+
 	r.record(a)
+
 	return a.Err == nil
 }
 
@@ -144,7 +153,9 @@ func inStep(e entry, rel string, f *localFile, it domain.Item) entry {
 			e.SHA256 = f.sha
 		}
 	}
+
 	e.Name, e.Parent, e.Record, e.Content = it.Name, it.Parent, it.Hash, domain.DrawnFingerprint(it)
+
 	return e
 }
 
@@ -161,8 +172,10 @@ func (r *run) carry(ctx context.Context, s step, a *port.MirrorAction) error {
 		if _, err := r.e.writer.Trash(ctx, []string{string(s.id)}); err != nil {
 			return err
 		}
+
 		r.asideDrawing(s.id)
 		delete(r.j.Items, s.id)
+
 		return nil
 	case stepUpload:
 		return r.upload(ctx, s, a)
@@ -182,6 +195,7 @@ func (r *run) moveLocal(s step, a *port.MirrorAction) error {
 	if err := r.move(s.path, s.to); err != nil {
 		return err
 	}
+
 	e := r.j.Items[s.id]
 	if e.Output != "" {
 		out := r.output(s.id, s.to, false)
@@ -189,8 +203,10 @@ func (r *run) moveLocal(s step, a *port.MirrorAction) error {
 			e.Output = out
 		}
 	}
+
 	r.j.Items[s.id] = inStep(e, s.to, s.file, s.doc.item)
 	a.Detail = "renamed or moved on the tablet"
+
 	return nil
 }
 
@@ -201,19 +217,23 @@ func (r *run) moveCloud(ctx context.Context, s step) error {
 	if err != nil {
 		return err
 	}
+
 	it := s.doc.item
 	if folder != it.Parent {
 		if it, err = r.e.writer.Move(ctx, string(s.id), string(folder)); err != nil {
 			return err
 		}
 	}
+
 	if name := domain.MirrorStem(s.to); name != it.Name {
 		edited, rerr := r.e.writer.Rename(ctx, string(s.id), name)
 		if rerr != nil {
 			return rerr
 		}
+
 		it = edited.Item
 	}
+
 	e := r.j.Items[s.id]
 	if e.Output != "" {
 		out := r.output(s.id, s.to, false)
@@ -221,8 +241,10 @@ func (r *run) moveCloud(ctx context.Context, s step) error {
 			e.Output = out
 		}
 	}
+
 	r.j.Items[s.id] = inStep(e, s.to, s.file, it)
 	r.refreshDoc(it)
+
 	return nil
 }
 
@@ -234,15 +256,19 @@ func (r *run) remove(s step, a *port.MirrorAction) error {
 		if err != nil {
 			return err
 		}
+
 		a.To = to
 	}
+
 	r.asideDrawing(s.id)
 	delete(r.j.Items, s.id)
+
 	if s.kind == stepRemoveDrawing {
 		a.Detail = "the drawing of a document gone from the folder"
 	} else {
 		a.Detail = "deleted on the tablet or moved out of the folder"
 	}
+
 	return nil
 }
 
@@ -260,14 +286,17 @@ func (r *run) aside(rel string) (string, error) {
 	if _, _, exists, err := r.e.files.Stat(abs(r.spec.Dir, rel)); err != nil || !exists {
 		return "", err
 	}
+
 	to := path.Join(domain.MirrorRemovedDir, rel)
 	for n := 2; r.exists(to); n++ {
 		if n > maxAside {
 			return "", fmt.Errorf("%s: %w", to, errTaken)
 		}
+
 		ext := path.Ext(rel)
 		to = path.Join(domain.MirrorRemovedDir, strings.TrimSuffix(rel, ext)+" ("+strconv.Itoa(n)+")"+ext)
 	}
+
 	return to, r.move(rel, to)
 }
 
@@ -279,6 +308,7 @@ func (r *run) move(rel, to string) error {
 	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("%s: %w", to, errTaken)
 	}
+
 	return err
 }
 
@@ -289,6 +319,7 @@ const maxAside = 999
 // errTaken means a file is already where another would go.
 var errTaken = errors.New("a file is already there")
 
+// exists reports whether rel exists on the local side of the run.
 func (r *run) exists(rel string) bool {
 	_, _, exists, err := r.e.files.Stat(abs(r.spec.Dir, rel))
 	return err != nil || exists
@@ -301,12 +332,15 @@ func (r *run) upload(ctx context.Context, s step, a *port.MirrorAction) error {
 	if err != nil {
 		return err
 	}
+
 	it, err := r.e.writer.Put(ctx, abs(r.spec.Dir, s.path), string(folder), port.PutOptions{Name: domain.MirrorStem(s.path)}, nil)
 	if err != nil {
 		return err
 	}
+
 	a.Document = it.ID
 	r.j.Items[it.ID] = inStep(entry{}, s.path, s.file, it)
+
 	return nil
 }
 
@@ -317,21 +351,26 @@ func (r *run) update(ctx context.Context, s step, a *port.MirrorAction) error {
 	if s.replace {
 		return r.replace(ctx, s)
 	}
+
 	opts := port.PutOptions{Name: s.doc.item.Name, ContentOnly: true, OnContentPlan: func(cp port.ContentPlan) {
 		if cp.OldOriginal != cp.NewOriginal {
 			a.Detail = strings.TrimPrefix(a.Detail+"; ", "; ") +
 				fmt.Sprintf("the PDF has %d pages, it had %d: %d kept, %d added, %d dropped", cp.NewOriginal, cp.OldOriginal, cp.Kept, cp.Appended, cp.Dropped)
 		}
 	}}
+
 	it, err := r.e.writer.Put(ctx, abs(r.spec.Dir, s.path), string(s.doc.item.Parent), opts, nil)
 	if errors.Is(err, domain.ErrAnnotationsDropped) {
 		return fmt.Errorf("%w; the mirror never drops annotations: rmctl put --content-only --drop-annotations does, by hand", err)
 	}
+
 	if err != nil {
 		return err
 	}
+
 	r.j.Items[s.id] = inStep(r.j.Items[s.id], s.path, s.file, it)
 	r.refreshDoc(it)
+
 	return nil
 }
 
@@ -343,11 +382,14 @@ func (r *run) replace(ctx context.Context, s step) error {
 	if err != nil {
 		return err
 	}
+
 	if it.ID != s.id {
 		return fmt.Errorf("%s: %w", s.path, domain.ErrReplaceTargetChanged)
 	}
+
 	r.j.Items[s.id] = inStep(r.j.Items[s.id], s.path, s.file, it)
 	r.refreshDoc(it)
+
 	return nil
 }
 
@@ -370,27 +412,35 @@ func (r *run) drawAll(ctx context.Context) {
 			r.outputs[fetch.NameKey(out)] = id
 		}
 	}
+
 	if r.opts.DryRun {
 		ids = r.dryDraws(ids)
 	}
+
 	order := map[domain.ItemID]int{}
 	for i, id := range r.snap.sorted() {
 		order[id] = i
 	}
+
 	slices.SortStableFunc(ids, func(a, b domain.ItemID) int { return cmp.Compare(order[a], order[b]) })
+
 	for _, id := range ids {
 		if ctx.Err() != nil {
 			return
 		}
+
 		e, ok := r.j.Items[id]
+
 		c, inCloud := r.snap.docs[id]
 		if !ok || !inCloud || e.Detached {
 			continue
 		}
+
 		fp := domain.DrawnFingerprint(c.item)
 		if fp == e.Drawn || (e.Path != "" && !domain.Annotated(c.item) && e.Output == "") {
 			continue
 		}
+
 		r.draw(ctx, id, e, c, fp)
 	}
 }
@@ -406,6 +456,7 @@ func (r *run) dryDraws(ids []domain.ItemID) []domain.ItemID {
 			}
 		}
 	}
+
 	if r.spec.PullNew {
 		for _, id := range r.snap.sorted() {
 			if _, ok := r.j.Items[id]; !ok {
@@ -414,6 +465,7 @@ func (r *run) dryDraws(ids []domain.ItemID) []domain.ItemID {
 			}
 		}
 	}
+
 	return ids
 }
 
@@ -423,40 +475,51 @@ func (r *run) draw(ctx context.Context, id domain.ItemID, e entry, c cloudDoc, f
 	if src == "" {
 		src = path.Join(c.dir, domain.DerivedFileName(c.item.Name, "pdf"))
 	}
+
 	out := r.output(id, src, true)
+
 	kind := port.MirrorDraw
 	if !r.e.renders {
 		kind = port.MirrorExport
 	}
+
 	a := port.MirrorAction{Kind: kind, Path: e.Path, To: out, Document: id}
 	if e.Path == "" {
 		a.Detail = "created on the tablet"
 	}
+
 	if r.opts.DryRun {
 		r.record(a)
 		return
 	}
+
 	target := abs(r.spec.Dir, out)
 	if err := r.e.files.MkdirAll(filepath.Dir(target)); err != nil {
 		a.Err = err
 		r.record(a)
+
 		return
 	}
+
 	if r.e.renders {
 		_, a.Err = r.e.rendering.Render(ctx, string(id), target, port.RenderOptions{})
 	} else {
 		_, a.Err = r.e.fetcher.Export(ctx, []string{string(id)}, target, nil)
 	}
+
 	if a.Err == nil {
 		if !c.item.Modified.IsZero() {
 			_ = r.e.files.SetModTime(target, c.item.Modified) //nolint:errcheck // the time is a courtesy to file browsers
 		}
+
 		if e.Output != "" && e.Output != out {
 			_ = r.e.files.Remove(abs(r.spec.Dir, e.Output)) //nolint:errcheck // the old drawing is the mirror's own
 		}
+
 		e.Drawn, e.Output = fp, out
 		r.j.Items[id] = e
 	}
+
 	r.record(a)
 }
 
@@ -468,7 +531,9 @@ func (r *run) output(id domain.ItemID, rel string, claim bool) string {
 	if !r.e.renders {
 		ext = "rmdoc"
 	}
+
 	out := domain.MirrorAnnotatedPath(rel, ext)
+
 	out = fetch.AvailableName(out, id, ext, func(key string) bool {
 		owner, taken := r.outputs[key]
 		return taken && owner != id
@@ -476,5 +541,6 @@ func (r *run) output(id domain.ItemID, rel string, claim bool) string {
 	if claim {
 		r.outputs[fetch.NameKey(out)] = id
 	}
+
 	return out
 }

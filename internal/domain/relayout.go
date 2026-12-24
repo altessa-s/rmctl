@@ -32,6 +32,7 @@ func (p PageSlot) String() string {
 	if p.From == "" {
 		return "{" + p.ID + " " + strconv.Itoa(p.Original) + "}"
 	}
+
 	return "{" + p.ID + " " + strconv.Itoa(p.Original) + " " + p.From + "}"
 }
 
@@ -54,9 +55,11 @@ func ContentPages(content []byte) ([]PageSlot, error) {
 	if err := json.Unmarshal(content, &c); err != nil {
 		return nil, MalformedFile("content", err.Error())
 	}
+
 	if c.CPages != nil {
 		live := slices.DeleteFunc(c.CPages.Pages, func(p cPageSlot) bool { return p.ID == "" || p.deleted() })
 		slices.SortStableFunc(live, func(a, b cPageSlot) int { return strings.Compare(a.Idx.Value, b.Idx.Value) })
+
 		out := make([]PageSlot, len(live))
 		for i, p := range live {
 			out[i] = PageSlot{ID: p.ID, Original: noOriginal}
@@ -64,13 +67,16 @@ func ContentPages(content []byte) ([]PageSlot, error) {
 				out[i].Original = p.Redir.Value
 			}
 		}
+
 		return out, nil
 	}
+
 	out := make([]PageSlot, 0, len(c.Pages))
 	for i, id := range c.Pages {
 		if id == "" {
 			continue
 		}
+
 		original := i
 		if c.Redirect != nil {
 			original = noOriginal
@@ -78,8 +84,10 @@ func ContentPages(content []byte) ([]PageSlot, error) {
 				original = c.Redirect[i]
 			}
 		}
+
 		out = append(out, PageSlot{ID: id, Original: original})
 	}
+
 	return out, nil
 }
 
@@ -97,6 +105,7 @@ type cPageSlot struct {
 	} `json:"deleted"`
 }
 
+// deleted reports whether the page slot is deleted.
 func (p cPageSlot) deleted() bool {
 	return cPage{ID: p.ID, Deleted: p.Deleted}.deleted()
 }
@@ -127,22 +136,27 @@ type Relayout struct {
 // on every plan.
 func PlanRelayout(pages []PageSlot, count int, newID func(from PageSlot) string) Relayout {
 	r := Relayout{Count: count}
+
 	shown := make([]bool, count)
 	for _, p := range pages {
 		if p.Original >= count {
 			r.Dropped = append(r.Dropped, p)
 			continue
 		}
+
 		if p.Original >= 0 {
 			shown[p.Original] = true
 		}
+
 		r.Kept = append(r.Kept, PageSlot{ID: newID(p), Original: p.Original, From: p.ID})
 	}
+
 	for i, ok := range shown {
 		if !ok {
 			r.Appended = append(r.Appended, PageSlot{ID: newID(PageSlot{Original: i}), Original: i})
 		}
 	}
+
 	return r
 }
 
@@ -157,6 +171,7 @@ func (r Relayout) Renamed() map[string]string {
 	for _, p := range r.Kept {
 		m[p.From] = p.ID
 	}
+
 	return m
 }
 
@@ -174,17 +189,22 @@ func RelaidContent(content []byte, r Relayout, size int64, current string) ([]by
 	if err := json.Unmarshal(content, &top); err != nil || top == nil {
 		return nil, MalformedFile("content", "not an object")
 	}
+
 	pages := r.Pages()
 	ids := make([]string, len(pages))
+
 	redirect := make([]int, len(pages))
 	for i, p := range pages {
 		ids[i], redirect[i] = p.ID, p.Original
 	}
+
 	set := func(key string, v any) error {
 		data, err := json.Marshal(v)
 		top[key] = data
+
 		return err
 	}
+
 	errs := []error{
 		set("pageCount", len(pages)),
 		set("originalPageCount", r.Count),
@@ -195,6 +215,7 @@ func RelaidContent(content []byte, r Relayout, size int64, current string) ([]by
 		if err != nil {
 			return nil, err
 		}
+
 		top["cPages"] = cp
 		if _, ok := top["redirectionPageMap"]; ok {
 			errs = append(errs, set("redirectionPageMap", redirect))
@@ -202,18 +223,22 @@ func RelaidContent(content []byte, r Relayout, size int64, current string) ([]by
 	} else {
 		errs = append(errs, set("pages", ids), set("redirectionPageMap", redirect))
 	}
+
 	if tags, ok := top["pageTags"]; ok {
 		top["pageTags"] = withoutPages(tags, r.Dropped)
 	}
+
 	for _, err := range errs {
 		if err != nil {
 			return nil, err
 		}
 	}
+
 	out, err := json.Marshal(top, json.Deterministic(true))
 	if err != nil {
 		return nil, err
 	}
+
 	return renameStrings(out, r.Renamed())
 }
 
@@ -224,18 +249,22 @@ func withoutPages(raw jsontext.Value, dropped []PageSlot) jsontext.Value {
 	if json.Unmarshal(raw, &tags) != nil {
 		return raw
 	}
+
 	gone := map[string]bool{}
 	for _, p := range dropped {
 		gone[p.ID] = true
 	}
+
 	tags = slices.DeleteFunc(tags, func(t map[string]jsontext.Value) bool {
 		var id string
 		return json.Unmarshal(t["pageId"], &id) == nil && gone[id]
 	})
+
 	out, err := json.Marshal(tags, json.Deterministic(true))
 	if err != nil {
 		return raw
 	}
+
 	return out
 }
 
@@ -248,26 +277,34 @@ func renameStrings(data []byte, renamed map[string]string) ([]byte, error) {
 	if len(renamed) == 0 {
 		return data, nil
 	}
+
 	dec := jsontext.NewDecoder(bytes.NewReader(data))
+
 	var buf bytes.Buffer
+
 	enc := jsontext.NewEncoder(&buf)
+
 	for {
 		tok, err := dec.ReadToken()
 		if errors.Is(err, io.EOF) {
 			break
 		}
+
 		if err != nil {
 			return nil, MalformedFile("content", err.Error())
 		}
+
 		if tok.Kind() == '"' {
 			if to, ok := renamed[tok.String()]; ok {
 				tok = jsontext.String(to)
 			}
 		}
+
 		if err := enc.WriteToken(tok); err != nil {
 			return nil, err
 		}
 	}
+
 	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
@@ -279,27 +316,35 @@ func relaidCPages(raw jsontext.Value, r Relayout, current string) (jsontext.Valu
 	if err := json.Unmarshal(raw, &cp); err != nil || cp == nil {
 		return nil, MalformedFile("content", "cPages is not an object")
 	}
+
 	var entries []map[string]jsontext.Value
 	if err := json.Unmarshal(cp["pages"], &entries); err != nil {
 		return nil, MalformedFile("content", "cPages.pages is not a list")
 	}
+
 	dropped := map[string]bool{}
 	for _, p := range r.Dropped {
 		dropped[p.ID] = true
 	}
+
 	last := ""
+
 	out := make([]map[string]jsontext.Value, 0, len(entries)+len(r.Appended))
 	for _, e := range entries {
 		var slot cPageSlot
 		if data, err := json.Marshal(e); err == nil {
 			_ = json.Unmarshal(data, &slot) //nolint:errcheck // a slot that does not decode keeps its entry as it is
 		}
+
 		if dropped[slot.ID] {
 			continue
 		}
+
 		last = max(last, slot.Idx.Value)
+
 		out = append(out, e)
 	}
+
 	for i, p := range r.Appended {
 		entry, err := json.Marshal(map[string]any{
 			"id":    p.ID,
@@ -309,20 +354,25 @@ func relaidCPages(raw jsontext.Value, r Relayout, current string) (jsontext.Valu
 		if err != nil {
 			return nil, err
 		}
+
 		var m map[string]jsontext.Value
 		if err := json.Unmarshal(entry, &m); err != nil {
 			return nil, err
 		}
+
 		out = append(out, m)
 	}
+
 	list, err := json.Marshal(out, json.Deterministic(true))
 	if err != nil {
 		return nil, err
 	}
+
 	cp["pages"] = list
 	if orig, ok := cp["original"]; ok {
 		cp["original"] = restamped(orig, r.Count)
 	}
+
 	open := current
 	if open == "" {
 		if lo, ok := cp["lastOpened"]; ok {
@@ -332,9 +382,11 @@ func relaidCPages(raw jsontext.Value, r Relayout, current string) (jsontext.Valu
 			}
 		}
 	}
+
 	if open != "" {
 		cp["lastOpened"] = restamped(cp["lastOpened"], open)
 	}
+
 	return json.Marshal(cp, json.Deterministic(true))
 }
 
@@ -342,15 +394,19 @@ func relaidCPages(raw jsontext.Value, r Relayout, current string) (jsontext.Valu
 // when it had one.
 func restamped[T any](raw jsontext.Value, value T) jsontext.Value {
 	v := stamped[T]{Timestamp: newPageStamp}
+
 	var old stamped[jsontext.Value]
 	if len(raw) > 0 && json.Unmarshal(raw, &old) == nil && old.Timestamp != "" {
 		v.Timestamp = old.Timestamp
 	}
+
 	v.Value = value
+
 	data, err := json.Marshal(v)
 	if err != nil {
 		panic("domain: a stamped value does not encode: " + err.Error())
 	}
+
 	return data
 }
 
@@ -360,29 +416,35 @@ func restamped[T any](raw jsontext.Value, value T) jsontext.Value {
 func RelaidPagedata(old []byte, before []PageSlot, r Relayout) []byte {
 	lines := strings.Split(strings.TrimSuffix(string(old), "\n"), "\n")
 	line := map[string]string{}
+
 	for i, p := range before {
 		if i < len(lines) && strings.TrimSpace(lines[i]) != "" {
 			line[p.ID] = lines[i]
 		}
 	}
+
 	var b strings.Builder
+
 	for _, p := range r.Pages() {
 		t, ok := line[p.From]
 		if !ok {
 			t = DefaultTemplate
 		}
+
 		b.WriteString(t)
 		b.WriteByte('\n')
 	}
+
 	return []byte(b.String())
 }
 
-// A page record embeds its page ID between a document-relative prefix and a suffix.
+// pageRecord is a record that embeds its page ID between a document-relative prefix and a suffix.
 type pageRecord struct {
 	prefix, suffix string
 	annotation     bool
 }
 
+// pageRecord splits the name of f of doc into the page record and the page ID.
 func (f File) pageRecord(doc ItemID) (pageRecord, string, bool) {
 	rel, ok := strings.CutPrefix(f.Name, string(doc))
 	if ok {
@@ -397,6 +459,7 @@ func (f File) pageRecord(doc ItemID) (pageRecord, string, bool) {
 			}
 		}
 	}
+
 	return pageRecord{}, "", false
 }
 
@@ -419,6 +482,7 @@ func PageFiles(doc ItemID, page string, files []File) (all, annotations []File) 
 			}
 		}
 	}
+
 	return all, annotations
 }
 
@@ -431,6 +495,7 @@ func RenamedPageFile(doc ItemID, f File, renamed map[string]string) (File, bool)
 			return f, true
 		}
 	}
+
 	return f, false
 }
 
@@ -461,10 +526,13 @@ func ContentOriginalPages(content []byte) int {
 			return *c.Original
 		}
 	}
+
 	pages, _ := ContentPages(content) //nolint:errcheck // a .content that does not decode has no pages
+
 	n := 0
 	for _, p := range pages {
 		n = max(n, p.Original+1)
 	}
+
 	return n
 }

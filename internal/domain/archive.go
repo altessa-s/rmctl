@@ -37,6 +37,7 @@ type ArchiveDocument struct {
 // appears. An entry with no document identifier is its own group under "".
 func GroupArchive(entries []ArchiveEntry) []ArchiveDocument {
 	var docs []ArchiveDocument
+
 	index := map[ItemID]int{}
 	for _, e := range entries {
 		i, ok := index[e.DocumentID]
@@ -45,8 +46,10 @@ func GroupArchive(entries []ArchiveEntry) []ArchiveDocument {
 			index[e.DocumentID] = i
 			docs = append(docs, ArchiveDocument{ID: e.DocumentID})
 		}
+
 		docs[i].Entries = append(docs[i].Entries, e)
 	}
+
 	return docs
 }
 
@@ -58,6 +61,7 @@ func RenameRecord(name string, from, to ItemID) (string, bool) {
 	if !ok {
 		return name, false
 	}
+
 	return string(to) + rest, true
 }
 
@@ -67,9 +71,11 @@ func cutID(name string, id ItemID) (string, bool) {
 	if id == "" || len(name) <= len(id) || name[:len(id)] != string(id) {
 		return "", false
 	}
+
 	rest := name[len(id):]
 	if rest[0] != '.' && rest[0] != '/' {
 		return "", false
 	}
+
 	return rest, true
 }

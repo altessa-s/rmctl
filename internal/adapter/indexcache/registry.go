@@ -25,6 +25,7 @@ func NewRegistry(reg port.Registry, store ProfileStore) *Registry {
 	if reg == nil || store == nil {
 		panic("indexcache: a registry and a store are required")
 	}
+
 	return &Registry{Registry: reg, store: store}
 }
 
@@ -33,6 +34,7 @@ func (r *Registry) Register(ctx context.Context, code string) error {
 	if err := r.Registry.Register(ctx, code); err != nil {
 		return err
 	}
+
 	return r.store.Clear()
 }
 
@@ -41,5 +43,6 @@ func (r *Registry) Forget(ctx context.Context) error {
 	if err := r.Registry.Forget(ctx); err != nil {
 		return err
 	}
+
 	return r.store.Clear()
 }

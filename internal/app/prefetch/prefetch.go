@@ -19,9 +19,6 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
-// DefaultJobs is how many files a sync downloads at once, as many as mget.
-const DefaultJobs = 4
-
 // rootPath is the query of the whole library.
 const rootPath = "/"
 
@@ -50,6 +47,7 @@ func New(roots port.RootStore, lib *library.Library, blobs port.BlobStore, cache
 			panic("prefetch: " + dep.name + " is required")
 		}
 	}
+
 	return &Service{roots: roots, lib: lib, blobs: blobs, cache: cache, clock: clk}
 }
 
@@ -58,32 +56,40 @@ func (s *Service) Sync(ctx context.Context, query string, opts port.SyncOptions)
 	if query == "" {
 		query = rootPath
 	}
+
 	state, err := s.roots.Root(ctx)
 	if err != nil {
 		return port.SyncReport{}, err
 	}
+
 	mark, marked := s.cache.LastSync()
+
 	sameRoot := marked && mark.Root == state.Hash
 	if sameRoot && !opts.Force && s.unremoved(mark) && covers(mark, query, opts) {
 		return s.current(state, mark), nil
 	}
+
 	if marked && !sameRoot {
 		// What the cache held of another root may go while this one is
 		// fetched: no answer may rest on it any more.
 		s.cache.DropSync()
 	}
+
 	tree, err := s.lib.Build(ctx, state)
 	if err != nil {
 		return port.SyncReport{}, err
 	}
+
 	scope, docs, err := documents(tree, query, opts.All)
 	if err != nil {
 		return port.SyncReport{}, err
 	}
+
 	p, err := s.plan(ctx, state, tree, docs, opts.Files)
 	if err != nil {
 		return port.SyncReport{}, err
 	}
+
 	report := port.SyncReport{
 		Path: displayPath(tree, scope), Root: state.Hash, Generation: state.Generation,
 		Documents: len(docs), Cached: p.cached, Needed: p.needed,
@@ -94,8 +100,10 @@ func (s *Service) Sync(ctx context.Context, query string, opts port.SyncOptions)
 		report.CacheBytes = s.cache.Usage()
 		return report, s.overBudget(p.needed, p.lost)
 	}
+
 	fetched, bytes, err := s.fetch(ctx, p, opts)
 	report.Fetched, report.Bytes = fetched, bytes
+
 	report.CacheBytes = s.cache.Usage()
 	if err != nil {
 		return report, err
@@ -110,6 +118,7 @@ func (s *Service) Sync(ctx context.Context, query string, opts port.SyncOptions)
 		report.CacheBytes = s.cache.Usage()
 		return report, s.overBudget(p.needed, true)
 	}
+
 	report.Current = len(p.fetch) == 0
 	// An eviction since this sync began may have forgotten the last mark,
 	// and a mark of another generation vouches for nothing any more.
@@ -121,6 +130,7 @@ func (s *Service) Sync(ctx context.Context, query string, opts port.SyncOptions)
 			At: s.clock.Now(), Removals: removals,
 		})
 	}
+
 	return report, nil
 }
 
@@ -162,7 +172,9 @@ func coversTree(mark port.SyncMark, tree *domain.Tree, scope domain.ItemID, opts
 // all.
 func documents(tree *domain.Tree, query string, all bool) (domain.ItemID, []domain.Item, error) {
 	scope := domain.RootID
+
 	var below []domain.Item
+
 	if query != rootPath {
 		it, found, err := tree.Resolve(query, all)
 		switch {
@@ -176,6 +188,7 @@ func documents(tree *domain.Tree, query string, all bool) (domain.ItemID, []doma
 			scope = it.ID
 		}
 	}
+
 	if scope == domain.RootID {
 		for _, top := range tree.Children(domain.RootID, true) {
 			below = append(below, top)
@@ -184,19 +197,24 @@ func documents(tree *domain.Tree, query string, all bool) (domain.ItemID, []doma
 	} else {
 		below = tree.Descendants(scope)
 	}
+
 	var docs []domain.Item
+
 	for _, it := range below {
 		if !it.Kind.IsFolder() && (all || !tree.IsTrashed(it.ID)) {
 			docs = append(docs, it)
 		}
 	}
+
 	return scope, docs, nil
 }
 
+// displayPath returns the path of scope in tree for messages.
 func displayPath(tree *domain.Tree, scope domain.ItemID) string {
 	if scope == domain.RootID {
 		return rootPath
 	}
+
 	return tree.Path(scope)
 }
 
@@ -215,6 +233,7 @@ func (s *Service) overBudget(needed int64, evicted bool) error {
 	if budget == 0 {
 		return errLost
 	}
+
 	return &port.OverBudgetError{Needed: needed, Budget: budget, Source: s.cache.BudgetSource(), Evicted: evicted}
 }
 
@@ -225,11 +244,13 @@ func (s *Service) kept(p plan) bool {
 			return false
 		}
 	}
+
 	for _, hash := range p.blobs {
 		if !s.cache.Holds(hash) {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -264,22 +285,27 @@ func (s *Service) plan(ctx context.Context, state port.RootState, tree *domain.T
 	if err := s.planIndexes(ctx, state, &p); err != nil {
 		return plan{}, err
 	}
+
 	seen := map[string]bool{}
 	blob := func(f domain.File) {
 		if seen[f.Hash] {
 			return
 		}
+
 		seen[f.Hash] = true
 		p.files++
 		p.needed += f.Size
+
 		p.blobs = append(p.blobs, f.Hash)
 		if s.cache.Holds(f.Hash) {
 			p.cached++
 			return
 		}
+
 		p.fetch = append(p.fetch, f)
 		p.total += f.Size
 	}
+
 	for _, it := range tree.Items() {
 		for _, ext := range []string{"metadata", "content"} {
 			if f, ok := it.File(ext); ok {
@@ -287,6 +313,7 @@ func (s *Service) plan(ctx context.Context, state port.RootState, tree *domain.T
 			}
 		}
 	}
+
 	for _, it := range docs {
 		for _, f := range it.Files {
 			if files || pageKinds[f.Extension()] {
@@ -294,6 +321,7 @@ func (s *Service) plan(ctx context.Context, state port.RootState, tree *domain.T
 			}
 		}
 	}
+
 	return p, nil
 }
 
@@ -303,48 +331,61 @@ func (s *Service) plan(ctx context.Context, state port.RootState, tree *domain.T
 // lost.
 func (s *Service) planIndexes(ctx context.Context, state port.RootState, p *plan) error {
 	seen := map[string]bool{}
+
 	var missing []domain.Record
+
 	rootMissing := false
 	measure := func(hash string) bool {
 		size, ok := s.cache.IndexSize(hash)
 		if ok {
 			p.needed += size
 		}
+
 		return ok
 	}
+
 	if state.Hash != "" {
 		seen[state.Hash] = true
 		p.indexes = append(p.indexes, state.Hash)
 		rootMissing = !measure(state.Hash)
 	}
+
 	for _, rec := range state.Records {
 		if rec.Hash == "" || seen[rec.Hash] {
 			continue
 		}
+
 		seen[rec.Hash] = true
+
 		p.indexes = append(p.indexes, rec.Hash)
 		if !measure(rec.Hash) {
 			missing = append(missing, rec)
 		}
 	}
+
 	if rootMissing {
 		again, err := s.roots.Root(ctx)
 		if err != nil {
 			return err
 		}
+
 		if again.Hash != state.Hash {
 			return errMoved
 		}
+
 		p.lost = !measure(state.Hash)
 	}
+
 	for _, rec := range missing {
 		if _, err := s.lib.Index(ctx, rec); err != nil {
 			return fmt.Errorf("read the index of %s: %w", rec.ID, err)
 		}
+
 		if !measure(rec.Hash) {
 			p.lost = true
 		}
 	}
+
 	return nil
 }
 
@@ -355,29 +396,36 @@ func (s *Service) fetch(ctx context.Context, p plan, opts port.SyncOptions) (int
 	if len(p.fetch) == 0 {
 		return 0, 0, nil
 	}
+
 	jobs := opts.Jobs
 	if jobs < 1 {
-		jobs = DefaultJobs
+		jobs = port.DefaultJobs
 	}
+
 	var (
 		mu       sync.Mutex
 		progress = port.SyncProgress{FilesTotal: len(p.fetch), BytesTotal: p.total}
 		files    atomic.Int64
 		bytes    atomic.Int64
 	)
+
 	tell := func(file int, delta int64) {
 		if opts.Progress == nil {
 			return
 		}
+
 		mu.Lock()
 		defer mu.Unlock()
+
 		progress.Files += file
 		progress.Bytes += delta
 		opts.Progress(progress)
 	}
 	tell(0, 0)
+
 	err := concurrency.Process(ctx, p.fetch, func(ctx context.Context, f domain.File) error {
 		var got int64
+
 		err := s.cache.Fill(f.Hash, func(w io.Writer) error {
 			return s.blobs.Download(ctx, f, w, func(done, _ int64) {
 				tell(0, done-got)
@@ -388,10 +436,13 @@ func (s *Service) fetch(ctx context.Context, p plan, opts port.SyncOptions) (int
 			tell(0, -got)
 			return fmt.Errorf("download %s: %w", f.Name, err)
 		}
+
 		files.Add(1)
 		bytes.Add(f.Size)
 		tell(1, f.Size-got)
+
 		return nil
 	}, concurrency.WithConcurrency[domain.File](jobs), concurrency.WithStopOnError[domain.File]())
+
 	return int(files.Load()), bytes.Load(), err
 }

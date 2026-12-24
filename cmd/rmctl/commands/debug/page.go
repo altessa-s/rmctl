@@ -20,9 +20,13 @@ import (
 	"github.com/altessa-s/rmctl/internal/port"
 )
 
+// newPage builds the page command, which dumps the pages of a document.
 func newPage(env *cliutil.Env) *cobra.Command {
-	var pages []string
-	var raw bool
+	var (
+		pages []string
+		raw   bool
+	)
+
 	cmd := &cobra.Command{
 		Use:   "page <path|id>",
 		Short: "What the .rm pages of a document hold",
@@ -46,23 +50,28 @@ func newPage(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			doc, err := p.Pages(cmd.Context(), args[0], cliutil.SplitPages(pages), port.UnreadableStrict)
 			if err != nil {
 				return cliutil.PagesErr("debug page", err)
 			}
+
 			return env.Emit(cmd, output.Result{JSON: pageViews(doc.Pages, raw), Doc: pagesDoc(doc.Pages, raw)})
 		},
 	}
 	cmd.Flags().StringArrayVar(&pages, "page", nil, "only this page: a number from 1 or a page id (repeat or comma-separate)")
 	cmd.Flags().BoolVar(&raw, "raw", false, "also print the paragraphs and the highlighted words")
+
 	return cmd
 }
 
+// pageParagraphView is the printable form of one paragraph of a page.
 type pageParagraphView struct {
 	Text  string `json:"text"`
 	Style int    `json:"style"`
 }
 
+// pageHighlightView is the printable form of one highlight of a page.
 type pageHighlightView struct {
 	ID    string `json:"id"`
 	Color string `json:"color"`
@@ -70,6 +79,7 @@ type pageHighlightView struct {
 	Text  string `json:"text,omitempty"`
 }
 
+// pageView is the printable form of one page.
 type pageView struct {
 	Number          int                 `json:"number"`
 	ID              string              `json:"id"`
@@ -87,10 +97,12 @@ type pageView struct {
 	Marks           []pageHighlightView `json:"marks,omitempty"`
 }
 
+// pageViews converts pages into their printable form. With raw set, it adds the unprocessed values.
 func pageViews(pages []domain.Page, raw bool) []pageView {
 	out := make([]pageView, 0, len(pages))
 	for _, p := range pages {
 		s := p.Stats
+
 		v := pageView{
 			Number: p.Number, ID: p.ID, Paragraphs: len(p.Paragraphs), Highlights: len(p.Highlights),
 			Strokes: s.Strokes, StrokesByTool: orEmpty(s.StrokesByTool), StrokesByColor: orEmpty(s.StrokesByColor),
@@ -102,22 +114,28 @@ func pageViews(pages []domain.Page, raw bool) []pageView {
 			if raw {
 				hv.Text = h.Text
 			}
+
 			v.Marks = append(v.Marks, hv)
 		}
+
 		if raw {
 			for _, para := range p.Paragraphs {
 				v.Text = append(v.Text, pageParagraphView{Text: para.Text, Style: int(para.Style)})
 			}
 		}
+
 		out = append(out, v)
 	}
+
 	return out
 }
 
+// orEmpty returns m, or an empty map when m is nil.
 func orEmpty(m map[string]int) map[string]int {
 	if m == nil {
 		return map[string]int{}
 	}
+
 	return m
 }
 
@@ -127,23 +145,29 @@ func counts(m map[string]int) string {
 	if len(m) == 0 {
 		return ""
 	}
+
 	keys := slices.SortedFunc(maps.Keys(m), func(a, b string) int {
 		if c := cmp.Compare(m[b], m[a]); c != 0 {
 			return c
 		}
+
 		return cmp.Compare(a, b)
 	})
+
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
 		parts = append(parts, k+" "+strconv.Itoa(m[k]))
 	}
+
 	return strings.Join(parts, ",")
 }
 
+// paper returns the paper size of a page as text.
 func paper(s domain.PageStats) string {
 	if s.PaperWidth == 0 || s.PaperHeight == 0 {
 		return ""
 	}
+
 	return strconv.FormatFloat(s.PaperWidth, 'f', -1, 64) + "×" + strconv.FormatFloat(s.PaperHeight, 'f', -1, 64)
 }
 
@@ -166,18 +190,23 @@ func pagesDoc(pages []domain.Page, raw bool) output.Doc {
 			{Key: "skipped_blocks", Value: output.Count(s.SkippedBlocks)},
 			{Key: "paper", Value: output.Text(paper(s))},
 		}})
+
 		if !raw {
 			continue
 		}
+
 		text := output.Table{Columns: []output.Column{{Title: "style", Role: output.RoleCount}, {Title: "text"}}}
 		for _, para := range p.Paragraphs {
 			text.Rows = append(text.Rows, []output.Cell{output.Count(int(para.Style)), output.Text(para.Text)})
 		}
+
 		marks := output.Table{Columns: []output.Column{{Title: "highlight", Role: output.RoleID}, {Title: "color"}, {Title: "text"}}}
 		for _, h := range p.Highlights {
 			marks.Rows = append(marks.Rows, []output.Cell{output.ID(h.ID), output.Text(h.Color), output.Text(h.Text)})
 		}
+
 		doc = append(doc, text, marks)
 	}
+
 	return doc
 }

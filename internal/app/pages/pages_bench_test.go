@@ -21,10 +21,13 @@ func BenchmarkPages(b *testing.B) {
 		for j := range paras {
 			paras[j] = domain.Paragraph{Text: fmt.Sprintf("page %d line %d of typed text", i, j), Style: domain.StylePlain}
 		}
+
 		bodies[i] = porttest.PageBytes(paras, nil, 0)
 	}
+
 	f := newFixture(b, porttest.Doc{ID: "n1", Name: "Big", Pages: bodies})
 	b.ReportAllocs()
+
 	for b.Loop() {
 		got, err := f.svc.Pages(b.Context(), "n1", nil, port.UnreadableStrict)
 		if err != nil || len(got.Pages) != 50 {

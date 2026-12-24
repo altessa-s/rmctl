@@ -35,9 +35,13 @@ type execFlags struct {
 	under    string
 }
 
+// newWatch builds the watch command, which prints the changes of the library as they happen.
 func newWatch(env *cliutil.Env, run runner) *cobra.Command {
-	var raw bool
-	var x execFlags
+	var (
+		raw bool
+		x   execFlags
+	)
+
 	cmd := &cobra.Command{
 		Use:     "watch [--exec PROGRAM [-- ARG...]]",
 		GroupID: cliutil.GroupRead,
@@ -86,6 +90,7 @@ func newWatch(env *cliutil.Env, run runner) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			w, err := cliutil.Need(cmd, env, func(s cliutil.Services) port.Watcher { return s.Watcher })
 			if err != nil {
 				return err
@@ -95,20 +100,25 @@ func newWatch(env *cliutil.Env, run runner) *cobra.Command {
 			errOut := &lockedWriter{w: cmd.ErrOrStderr()}
 			p := printer{em: env.Stream(cmd, columns(raw)), errOut: errOut, raw: raw, now: clock.Real().Now}
 			on := p.print
+
 			var d *dispatcher
 			if exec {
 				d = newDispatcher(opts, run, libraryTree(cmd, env), errOut, clock.Real().Now)
 				go d.work(cmd.Context())
+
 				on = func(e port.Event) {
 					p.print(e)
 					d.add(e)
 				}
 			}
+
 			err = w.Watch(cmd.Context(), on)
+
 			if d != nil {
 				d.close()
 				<-d.done
 			}
+
 			if endErr := p.em.End(nil); err == nil {
 				err = endErr
 			}
@@ -117,9 +127,11 @@ func newWatch(env *cliutil.Env, run runner) *cobra.Command {
 			if cmd.Context().Err() != nil {
 				return context.Cause(cmd.Context())
 			}
+
 			if err != nil {
 				return fmt.Errorf("watch: %w", err)
 			}
+
 			return nil
 		},
 	}
@@ -134,6 +146,7 @@ func newWatch(env *cliutil.Env, run runner) *cobra.Command {
 		"only":  cliutil.CompleteRemote(env, false),
 		"under": cliutil.CompleteRemote(env, true),
 	})
+
 	return cmd
 }
 
@@ -149,6 +162,7 @@ func execArgs(x *execFlags) cobra.PositionalArgs {
 		case x.program == "":
 			return cliutil.Usagef("%s: arguments after -- are for --exec", cmd.CommandPath())
 		}
+
 		return nil
 	}
 }
@@ -156,14 +170,17 @@ func execArgs(x *execFlags) cobra.PositionalArgs {
 // options checks the --exec flags; ok false is no --exec.
 func (x execFlags) options(cmd *cobra.Command, args []string) (opts execOptions, ok bool, err error) {
 	path := cmd.CommandPath()
+
 	if x.program == "" {
 		for _, name := range []string{"shell", "debounce", "exec-timeout", "only", "under"} {
 			if cmd.Flags().Changed(name) {
 				return execOptions{}, false, cliutil.Usagef("%s: --%s goes with --exec", path, name)
 			}
 		}
+
 		return execOptions{}, false, nil
 	}
+
 	switch {
 	case x.debounce < 0:
 		return execOptions{}, false, cliutil.Usagef("%s: --debounce is a duration of zero or more", path)
@@ -174,11 +191,14 @@ func (x execFlags) options(cmd *cobra.Command, args []string) (opts execOptions,
 	case x.under != "" && !strings.HasPrefix(x.under, "/"):
 		return execOptions{}, false, cliutil.Usagef("%s: --under is a folder path from the top, such as /Notes", path)
 	}
+
 	argv := append([]string{x.program}, args...)
 	if x.shell {
 		argv = append([]string{"sh", "-c", x.program, "rmctl-watch"}, args...)
 	}
+
 	profile := cliutil.ProfileName(cmd)
+
 	return execOptions{
 		argv: argv, debounce: x.debounce, timeout: x.timeout, grace: execGrace,
 		only: x.only, under: x.under, profile: profile,
@@ -193,6 +213,7 @@ func libraryTree(cmd *cobra.Command, env *cliutil.Env) func(context.Context) (*d
 		if err != nil {
 			return nil, err
 		}
+
 		return b.Tree(ctx)
 	}
 }
@@ -212,10 +233,12 @@ type eventView struct {
 func columns(raw bool) []output.Column {
 	timeCol := output.Column{Title: "time", Role: output.RoleTime}
 	event := output.Column{Title: "event", Role: output.RoleKind}
+
 	frame := output.Column{Title: "frame"}
 	if raw {
 		return []output.Column{timeCol, event, frame}
 	}
+
 	return []output.Column{
 		timeCol, event,
 		{Title: "id", Role: output.RoleID},
@@ -225,6 +248,7 @@ func columns(raw bool) []output.Column {
 	}
 }
 
+// printer prints events in the format selected for the command.
 type printer struct {
 	em     output.Emitter
 	errOut io.Writer
@@ -232,6 +256,7 @@ type printer struct {
 	now    func() time.Time
 }
 
+// print writes e.
 func (p printer) print(e port.Event) {
 	switch e.Kind {
 	case port.EventConnected:
@@ -243,6 +268,7 @@ func (p printer) print(e port.Event) {
 		} else {
 			cliutil.Notef(p.errOut, "dropped — reconnecting")
 		}
+
 		return
 	case port.EventUnreadable:
 		// There is no summary to fall back on, and an unknown shape is the
@@ -257,6 +283,7 @@ func (p printer) print(e port.Event) {
 	default:
 		return
 	}
+
 	now := p.now().UTC()
 	v := eventView{
 		Time: now.Format(time.RFC3339), Name: e.Name, SyncComplete: e.SyncComplete,
@@ -279,9 +306,11 @@ type frameView struct {
 func (p printer) frame(label string, data []byte) {
 	now := p.now().UTC()
 	v := frameView{Time: now.Format(time.RFC3339), Event: label, Frame: string(data)}
+
 	cells := []output.Cell{output.Time(now), output.Text(label), output.Text(v.Frame)}
 	if !p.raw {
 		cells = []output.Cell{output.Time(now), output.Text(label), output.ID(""), output.Text(""), output.Text(""), output.Text(v.Frame)}
 	}
+
 	_ = p.em.Row(output.Row{JSON: v, Cells: cells}) //nolint:errcheck // a closed pipe ends the next write too
 }

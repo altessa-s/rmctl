@@ -35,6 +35,7 @@ import (
 	rmcloud "github.com/altessa-s/rmcloud-go"
 )
 
+// main runs the command line and exits with its status.
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr, os.Exit))
 }
@@ -50,8 +51,10 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 	terminal := isTerminal(in) && isTerminal(errOut)
 	errOut = cliutil.ProgressOutput(errOut)
 	sigs := make(chan os.Signal, 2)
+
 	signal.Notify(sigs, os.Interrupt)
 	defer signal.Stop(sigs)
+
 	ctx, stop := cliutil.Interrupt(context.Background(), sigs, errOut, exit)
 	defer stop()
 
@@ -64,11 +67,13 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 	}
 	if f, ok := out.(*os.File); ok && isTerminal(f) {
 		streams.OutTerminal = true
+
 		streams.OutColor = enableColor(f)
 		if w, _, err := term.GetSize(int(f.Fd())); err == nil { //nolint:gosec // a file descriptor fits an int
 			streams.Width = w
 		}
 	}
+
 	if s.streams != nil {
 		s.streams(&streams)
 	}
@@ -81,8 +86,10 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 			// JSON answers and --quiet suppress every progress line.
 			observer = nil
 		}
+
 		return build(ctx, req, errOut, observer, s, extra...)
 	}
+
 	err := commands.Run(ctx, args, streams, factory)
 	if err != nil {
 		_, _ = fmt.Fprintf(errOut, "rmctl: %v\n", err) //nolint:errcheck // the exit code still says it
@@ -90,6 +97,7 @@ func runWith(args []string, in *os.File, out, errOut io.Writer, exit func(int), 
 			_, _ = fmt.Fprintln(errOut, "Run 'rmctl --help' for usage.") //nolint:errcheck // see above
 		}
 	}
+
 	return commands.ExitCode(err)
 }
 

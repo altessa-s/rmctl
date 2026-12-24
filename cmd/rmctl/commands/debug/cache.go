@@ -24,6 +24,7 @@ const (
 	entryRendered = "rendered"
 )
 
+// newCache builds the cache command group.
 func newCache(env *cliutil.Env) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "cache <command>",
@@ -44,9 +45,11 @@ func newCache(env *cliutil.Env) *cobra.Command {
 	}
 	offline := func(c *cobra.Command) *cobra.Command { return cliutil.WithAccess(c, cliutil.AccessOffline) }
 	cmd.AddCommand(offline(newCacheStatus(env)), offline(newCacheClear(env)))
+
 	return cmd
 }
 
+// cacheService returns the cache service of the command.
 func cacheService(cmd *cobra.Command, env *cliutil.Env) (port.Cache, error) {
 	return cliutil.Need(cmd, env, func(s cliutil.Services) port.Cache { return s.Cache })
 }
@@ -74,8 +77,10 @@ type cacheView struct {
 	Profiles   []profileCacheView `json:"profiles"`
 }
 
+// newCacheStatus builds the cache status command.
 func newCacheStatus(env *cliutil.Env) *cobra.Command {
 	var all bool
+
 	cmd := &cobra.Command{
 		Use:   "status",
 		Short: "The cache of this profile, or of every profile",
@@ -90,17 +95,21 @@ func newCacheStatus(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			report, err := c.Status(cmd.Context(), all)
 			if err != nil {
 				return fmt.Errorf("debug cache status: %w", err)
 			}
+
 			return env.Emit(cmd, cacheResult(report, all))
 		},
 	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "every profile")
+
 	return cmd
 }
 
+// cacheResult converts a cache report into the result to print. With all set, it lists every profile.
 func cacheResult(r port.CacheReport, all bool) output.Result {
 	v := cacheView{
 		Dir: r.Dir, Profile: r.Profile, TTLSeconds: int64(r.TTL / time.Second), Offline: r.Offline, NoCache: r.Disabled,
@@ -114,8 +123,10 @@ func cacheResult(r port.CacheReport, all bool) output.Result {
 		if pv.Entries == nil {
 			pv.Entries = map[string]int{}
 		}
+
 		v.Profiles = append(v.Profiles, pv)
 	}
+
 	settings := []output.Field{
 		{Key: "dir", Value: output.Path(r.Dir)},
 		{Key: "ttl", Value: ttlCell(r.TTL)},
@@ -136,8 +147,10 @@ func cacheResult(r port.CacheReport, all bool) output.Result {
 			output.Field{Key: "root_generation", Value: generationCell(p)},
 			output.Field{Key: "confirmed", Value: output.Time(p.Confirmed)},
 		)
+
 		return output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: fields}}}
 	}
+
 	t := output.Table{Columns: []output.Column{
 		{Title: "profile", Role: output.RoleName},
 		{Title: "bytes", Role: output.RoleSize},
@@ -149,17 +162,20 @@ func cacheResult(r port.CacheReport, all bool) output.Result {
 		{Title: "generation", Role: output.RoleCount},
 		{Title: "confirmed", Role: output.RoleTime},
 	}}
+
 	for _, p := range r.Profiles {
 		name := output.Text(p.Profile)
 		if p.Profile != r.Profile {
 			name = name.With(output.Muted)
 		}
+
 		t.Rows = append(t.Rows, []output.Cell{
 			name, output.Size(p.Bytes), cliutil.BudgetCell(p.Budget), output.Text(p.BudgetSource),
 			output.Count(p.Entries[entryBlobs]), output.Count(p.Entries[entryIndexes]),
 			output.ID(p.RootHash), generationCell(p), output.Time(p.Confirmed),
 		})
 	}
+
 	return output.Result{JSON: v, Doc: output.Doc{output.Record{Fields: settings}, t}}
 }
 
@@ -168,6 +184,7 @@ func generationCell(p port.ProfileCache) output.Cell {
 	if p.Confirmed.IsZero() {
 		return output.Text("")
 	}
+
 	return output.Count(int(p.RootGeneration))
 }
 
@@ -176,11 +193,14 @@ func ttlCell(d time.Duration) output.Cell {
 	if d <= 0 {
 		return output.Text("")
 	}
+
 	return output.Text(d.String())
 }
 
+// newCacheClear builds the cache clear command.
 func newCacheClear(env *cliutil.Env) *cobra.Command {
 	var all bool
+
 	cmd := &cobra.Command{
 		Use:   "clear",
 		Short: "Empty the cache of this profile, or of every profile",
@@ -200,34 +220,42 @@ func newCacheClear(env *cliutil.Env) *cobra.Command {
 			if err != nil {
 				return err
 			}
+
 			report, err := c.Status(cmd.Context(), all)
 			if err != nil {
 				return fmt.Errorf("debug cache clear: %w", err)
 			}
+
 			names := make([]string, 0, len(report.Profiles))
 			for _, p := range report.Profiles {
 				names = append(names, p.Profile)
 			}
+
 			question := "Clear the cache of profile " + strings.Join(names, ", ") + "?"
 			if len(names) > 1 {
 				question = "Clear the caches of profiles " + strings.Join(names, ", ") + "?"
 			}
+
 			if err = cliutil.Confirm(cmd, env, question); err != nil {
 				return err
 			}
+
 			cleared, err := c.Clear(cmd.Context(), all)
 			if err != nil {
 				return fmt.Errorf("debug cache clear: %w", err)
 			}
+
 			t := output.Table{Columns: []output.Column{{Title: "cleared", Role: output.RoleName}}}
 			for _, n := range cleared {
 				t.Rows = append(t.Rows, []output.Cell{output.Text(n)})
 			}
+
 			return env.Emit(cmd, output.Result{JSON: struct {
 				Cleared []string `json:"cleared"`
 			}{Cleared: cleared}, Doc: output.Doc{t}})
 		},
 	}
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "every profile")
+
 	return cmd
 }

@@ -79,9 +79,11 @@ func (e BackupEntry) Folder() string {
 		// A path that does not end with the name: trust its last slash.
 		dir = path.Dir(e.Path)
 	}
+
 	if dir == "" || dir == "." {
 		return "/"
 	}
+
 	return dir
 }
 
@@ -101,14 +103,17 @@ func ParseBackupManifest(data []byte) (BackupManifest, error) {
 	if err := json.Unmarshal(data, &m); err != nil {
 		return BackupManifest{}, fmt.Errorf("%w: %w", ErrBackupManifest, err)
 	}
+
 	switch {
 	case m.Format < 1:
 		return BackupManifest{}, fmt.Errorf("%w: no format version", ErrBackupManifest)
 	case m.Format > BackupFormat:
 		return BackupManifest{}, fmt.Errorf("%w: format %d is newer than this rmctl reads (%d)", ErrBackupManifest, m.Format, BackupFormat)
 	}
+
 	ids := map[ItemID]bool{}
 	files := map[string]bool{}
+
 	for _, e := range m.Documents {
 		switch {
 		case e.ID == "":
@@ -120,8 +125,10 @@ func ParseBackupManifest(data []byte) (BackupManifest, error) {
 		case files[e.File]:
 			return BackupManifest{}, fmt.Errorf("%w: %s is listed twice", ErrBackupManifest, e.File)
 		}
+
 		ids[e.ID], files[e.File] = true, true
 	}
+
 	return m, nil
 }
 
@@ -132,16 +139,20 @@ func (m BackupManifest) Bytes() []byte {
 		if c := strings.Compare(a.Path, b.Path); c != 0 {
 			return c
 		}
+
 		return strings.Compare(string(a.ID), string(b.ID))
 	})
+
 	if m.Documents == nil {
 		m.Documents = []BackupEntry{}
 	}
+
 	out, err := json.Marshal(m, jsontext.WithIndent("  "))
 	if err != nil {
 		// Strings, numbers and a time always encode.
 		panic(err)
 	}
+
 	return append(out, '\n')
 }
 
@@ -152,6 +163,7 @@ func (m BackupManifest) Entry(id ItemID) (BackupEntry, bool) {
 			return e, true
 		}
 	}
+
 	return BackupEntry{}, false
 }
 
@@ -161,20 +173,26 @@ func (m BackupManifest) Select(ids []string) ([]BackupEntry, error) {
 	if len(ids) == 0 {
 		return slices.Clone(m.Documents), nil
 	}
+
 	chosen := map[ItemID]bool{}
+
 	for _, q := range ids {
 		e, err := m.match(q)
 		if err != nil {
 			return nil, err
 		}
+
 		chosen[e.ID] = true
 	}
+
 	var out []BackupEntry
+
 	for _, e := range m.Documents {
 		if chosen[e.ID] {
 			out = append(out, e)
 		}
 	}
+
 	return out, nil
 }
 
@@ -183,12 +201,15 @@ func (m BackupManifest) match(q string) (BackupEntry, error) {
 	if e, ok := m.Entry(ItemID(q)); ok {
 		return e, nil
 	}
+
 	var found []BackupEntry
+
 	for _, e := range m.Documents {
 		if q != "" && strings.HasPrefix(string(e.ID), q) {
 			found = append(found, e)
 		}
 	}
+
 	switch len(found) {
 	case 0:
 		return BackupEntry{}, fmt.Errorf("%s: %w in the backup", q, ErrNotFound)
@@ -199,6 +220,7 @@ func (m BackupManifest) match(q string) (BackupEntry, error) {
 		for i, e := range found {
 			items[i] = Item{ID: e.ID, Name: e.Name, Kind: e.Kind}
 		}
+
 		return BackupEntry{}, &AmbiguousError{Query: q, Candidates: items}
 	}
 }

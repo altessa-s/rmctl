@@ -13,13 +13,13 @@ Every profile keeps its own cache under `<user cache dir>/rmctl/<profile>/` (`RM
 
 A budget of `0` is no limit: that profile's cache never evicts, and `sync` never refuses for its size. It does not turn the cache off; `--no-cache` does.
 
-Everything kept is addressed by its content, so nothing goes stale and nothing needs invalidating:
+In schema 3 an entry's size can change without changing the node hash. When the root's generation changes, rmctl rechecks a node-hashed root; when a record's size changes, it fetches the document index again. Schema 1 indexes stay reusable, since their hashes cover the complete index bytes.
 
-- **A read asks the cloud one question when the library has not changed:** the root's hash and generation. With the same root as last time, the tree is built from disk; with another, only the indexes and files whose hash the cache lacks are fetched.
+- **A read asks the cloud one question when the library has not changed:** the root's hash and generation. With the same root and a warm cache, the tree is built from disk.
 - **A write** (`put`, `mkdir`, `mv`, `trash`, `restore`, `rm`, import, `unmark`) always reads the live root and commits with the usual conflict replay; the indexes and files it writes go into the cache.
 - **A TTL** (`ttl` in config.toml, or `RMCTL_CACHE_TTL`, a Go duration; 0, the default, is off) lets a read trust a root the cloud confirmed less than that long ago, without asking. Writes ignore it.
 - **`--offline`** makes no request at all. `ls`, `tree`, `stat`, `find`, `du`, `dupes`, `text`, `highlights`, `debug page`, `debug sweep`, `rmdoc`, `secrets status` and `debug cache` read the last known root and its indexes from the cache, and so do `get`, `export`, `mget`, `backup`, `render` and `open` of a cloud document, with the files `sync --files` left there; anything missing is an error that names it (exit 1). A root older than a day draws a warning. `profile ls`, `profile info` and `profile del` (without `--revoke`) run offline too, from what this machine keeps. Every other command, `sync` among them, refuses to run offline (exit 2).
-- **Every file is read through the cache first**, online too: a file the cache holds is never downloaded again, since its hash names its bytes. A download is not kept, except by `sync`, so a large original read once does not push out what every read uses.
+- **Every file is read through the cache first**, online too: reads of metadata, content and pages reuse the cached bytes when the hash matches and the declared size is zero (unknown) or matches the cached length. A download is not kept, except by `sync`, so a large original read once does not push out what every read uses.
 - **`--no-cache`** neither reads nor writes the cache, for debugging; `sync` refuses it.
 
 ### sync
@@ -41,8 +41,6 @@ rmctl --offline get /Books/Paper -o paper.pdf
 ```
 - **`debug cache status`** reports the profile's cache: its directory, size, its budget and what set it (`budget_source`), entries by kind, and the last known root with when it was confirmed; `--all` lists every profile, each with its own budget. **`debug cache clear`** empties it, or every profile's with `--all`, after a question that names them.
 - **`register` and `logout`** clear the profile's cache, so whoever registers next under the profile never sees the last account's files.
-
-Older versions kept one blob directory for every profile; it is removed on first use, since nothing says whose its files were.
 
 ## Configuration
 

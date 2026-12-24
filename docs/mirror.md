@@ -69,6 +69,8 @@ A pass refuses the deletions of one side — documents to the trash, files into 
 - more than half of the documents the mirror follows, two at least (one document deleted out of one or two goes through);
 - any at all when that side is empty: a directory with no file in it, or a cloud folder with no document, is taken for a drive that is not mounted or a sync that went wrong.
 
+For a mirror of the whole library (`/`), once the journal tracks documents, a missing root or an empty root at generation zero stops the pass even with `--force-delete`. The cloud is reporting an account that has never synced. Check the account and profile before retrying. An empty library at a positive generation follows the usual deletion guard.
+
 Each refused deletion is a `refuse` line and stays pending. Run the pass again with `--force-delete` to carry them out, or put the files or documents back. A directory that is not there at all fails the pass before anything is compared. `--no-delete` (`no_delete = true`) carries no deletion either way: what is deleted on one side stays on the other, and the mirror stops following it.
 
 ## Keeping in step: `--watch`
